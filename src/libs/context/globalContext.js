@@ -558,6 +558,7 @@ export default function GlobalContextProvider(props) {
         _sortAdmins(adminData),
       ]);
       const sortedLoans = [...rawLoans]
+        .filter((loan) => loan?.loanChannel !== "company")
         .map((loan) => {
           const loanDate = loan?.dop ? new Date(loan.dop) : null;
           const hasValidDueDate = loanDate && !Number.isNaN(loanDate.getTime());
@@ -806,6 +807,8 @@ export default function GlobalContextProvider(props) {
   };
 
   const _newArrivals = async (data) => {
+    if (data?.loanChannel === "company") return;
+
     let newIncoming = [...inComingLoans, data];
     let newLoans = [...loans, data];
 

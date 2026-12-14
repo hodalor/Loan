@@ -23,6 +23,34 @@ const rawNavigationItems = [
     ],
   },
   {
+    key: "companies",
+    label: "Companies",
+    icon: "fa fa-building",
+    roles: ["super-admin", "admin"],
+    children: [
+      {
+        label: "All Companies",
+        path: "/companies",
+        roles: ["super-admin", "admin"],
+      },
+      {
+        label: "Employees",
+        path: "/company-employees",
+        roles: ["super-admin", "admin"],
+      },
+      {
+        label: "Company Loans",
+        path: "/company-loans",
+        roles: ["super-admin", "admin"],
+      },
+      {
+        label: "Company Settings",
+        path: "/company-settings",
+        roles: ["super-admin", "admin"],
+      },
+    ],
+  },
+  {
     key: "user",
     label: "User",
     icon: "fa fa-users",
@@ -315,6 +343,24 @@ const actionPermissionGroups = [
         key: "action:customer:toggle-active",
         label: "Change Customer Active Status",
         description: "Block or unblock customers from the user workspace.",
+        defaultRoles: ["super-admin", "admin"],
+      },
+      {
+        key: "action:company:manage",
+        label: "Manage Companies",
+        description: "Onboard companies, edit settings, and manage HR access.",
+        defaultRoles: ["super-admin", "admin"],
+      },
+      {
+        key: "action:company:employees",
+        label: "Manage Company Employees",
+        description: "Enroll company employees and update payroll loan limits.",
+        defaultRoles: ["super-admin", "admin"],
+      },
+      {
+        key: "action:company:approve",
+        label: "Approve Company Loans",
+        description: "Give the final SpeedCash approval after the company go-ahead.",
         defaultRoles: ["super-admin", "admin"],
       },
     ],

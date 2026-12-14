@@ -67,6 +67,10 @@ import FundAirtime from "./Fund Management/Airtime";
 import FailedAirtime from "./Fund Management/Failed Airtime";
 import BatchPayments from "./Fund Management/Batch Payments";
 import BatchTalktime from "./Fund Management/Batch Talktime";
+import AllCompanies from "./Companies/AllCompanies";
+import CompanyEmployees from "./Companies/Employees";
+import CompanyLoans from "./Companies/Loans";
+import CompanySettings from "./Companies/Settings";
 
 function AccessFallback({ fallbackPath = "/" }) {
   return <Redirect to={fallbackPath} />;
@@ -131,6 +135,30 @@ function MainAppShell({
               fallbackPath={fallbackPath}
             />
             <Route exact path="/user-query" component={UserQuery} />
+            <GuardedRoute
+              path="/companies"
+              component={AllCompanies}
+              allow={canOpenPath("/companies")}
+              fallbackPath={fallbackPath}
+            />
+            <GuardedRoute
+              path="/company-employees"
+              component={CompanyEmployees}
+              allow={canOpenPath("/company-employees")}
+              fallbackPath={fallbackPath}
+            />
+            <GuardedRoute
+              path="/company-loans"
+              component={CompanyLoans}
+              allow={canOpenPath("/company-loans")}
+              fallbackPath={fallbackPath}
+            />
+            <GuardedRoute
+              path="/company-settings"
+              component={CompanySettings}
+              allow={canOpenPath("/company-settings")}
+              fallbackPath={fallbackPath}
+            />
             <Route path="/user-list" component={UserList} />
             <Route path="/create-users" component={CreateUsers} />
             <GuardedRoute

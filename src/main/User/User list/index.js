@@ -21,7 +21,9 @@ export default function UserList() {
 
   const rows = React.useMemo(
     () =>
-      (Array.isArray(customers) ? customers : []).map((customer, index) => ({
+      (Array.isArray(customers) ? customers : [])
+        .filter((customer) => customer.accountType !== "company")
+        .map((customer, index) => ({
         ...customer,
         id: index,
         rawCustomer: customer,
