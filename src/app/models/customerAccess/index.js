@@ -69,6 +69,21 @@ const customerAccessSchema = new mongoose.Schema(
       type: Date,
       required: false,
     },
+    accountType: {
+      type: String,
+      required: false,
+      default: "individual",
+    },
+    companyId: {
+      type: String,
+      required: false,
+      default: "",
+    },
+    companyCode: {
+      type: String,
+      required: false,
+      default: "",
+    },
   },
   { timestamps: true }
 );

@@ -371,6 +371,65 @@ const loanSchema = new mongoose.Schema({
     required: false,
     unique: false,
   },
+  loanChannel: {
+    type: String,
+    required: false,
+    unique: false,
+    default: "individual",
+  },
+  companyId: {
+    type: String,
+    required: false,
+    unique: false,
+    default: "",
+  },
+  companyCode: {
+    type: String,
+    required: false,
+    unique: false,
+    default: "",
+  },
+  companyName: {
+    type: String,
+    required: false,
+    unique: false,
+    default: "",
+  },
+  employeeId: {
+    type: String,
+    required: false,
+    unique: false,
+    default: "",
+  },
+  companyApprovalStatus: {
+    type: String,
+    required: false,
+    unique: false,
+    default: "",
+  },
+  companyApprovedBy: {
+    type: String,
+    required: false,
+    unique: false,
+    default: "",
+  },
+  companyApprovedAt: {
+    type: Date,
+    required: false,
+    unique: false,
+  },
+  companyApprovalComment: {
+    type: String,
+    required: false,
+    unique: false,
+    default: "",
+  },
+  adminApprovalStatus: {
+    type: String,
+    required: false,
+    unique: false,
+    default: "",
+  },
   auditCallRecords: {
     type: [auditCallRecords],
     required: false,
@@ -484,5 +543,8 @@ loanSchema.index({ paymentStatus: 1, dop: 1 });
 loanSchema.index({ payoutStatus: 1, loanStatus: 1 });
 loanSchema.index({ isNewLoan: 1, rvOfName: 1, doa: -1 });
 loanSchema.index({ caseStatus: 1, dop: 1 });
+loanSchema.index({ loanChannel: 1, doa: -1 });
+loanSchema.index({ companyId: 1, loanStatus: 1, doa: -1 });
+loanSchema.index({ companyApprovalStatus: 1, adminApprovalStatus: 1, doa: -1 });
 
 module.exports = mongoose.model("Loans", loanSchema);

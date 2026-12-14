@@ -58,6 +58,7 @@ const io = new Server(httpServer, {
 const user = require("./app/routes/user");
 const loan = require("./app/routes/loan");
 const admin = require("./app/routes/admin");
+const companyPortal = require("./app/routes/company");
 const _setOnLineStatus = require("./app/handlers/adminHandlers/setOline");
 const _setActiveStatus = require("./app/handlers/adminHandlers/setActive");
 const {
@@ -87,6 +88,7 @@ const {
 // end points
 app.use("/users", user.createUser);
 app.use("/users", user.customerAuth);
+app.use("/users", user.companyAuth);
 app.use("/users", user.verifyUser);
 app.use("/users", user.getUser);
 app.use("/users", user.paymentMethod);
@@ -125,6 +127,8 @@ app.use("/admin", admin.systemConfig);
 app.use("/admin", admin.staffGroups);
 app.use("/admin", admin.systemLogs);
 app.use("/admin", admin.fundRequests);
+app.use("/admin", admin.companies);
+app.use("/company", companyPortal);
 app.use('/upload', express.static('upload'));
 
 var bdy = {}

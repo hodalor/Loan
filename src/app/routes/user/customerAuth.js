@@ -26,6 +26,10 @@ const {
 } = require("../../services/systemConfig");
 const { verifyFirebasePhoneToken } = require("../../services/customerAuth/firebase");
 const { logSystemEvent } = require("../../../libs/logger");
+const {
+  buildCompanyOffer,
+  applyCompanyLoan,
+} = require("../../services/company");
 
 const router = express.Router();
 
@@ -519,6 +523,7 @@ const getUserLoanHistory = (user = {}, globalLoans = []) =>
 const getCurrentPortalLoan = (user = {}, globalLoans = []) => {
   const loans = getUserLoanHistory(user, globalLoans);
   return (
+    loans.find((loan) => loan.loanStatus === "Company Review") ||
     loans.find((loan) => loan.loanStatus === "Review") ||
     loans.find((loan) => loan.loanStatus === "Granted" && !isSettledLoan(loan)) ||
     loans.find((loan) => loan.loanStatus === "Rejected") ||
@@ -575,10 +580,21 @@ const buildActiveLoanView = (user = {}, systemConfig = {}, globalLoans = []) => 
         payoutStatus === "processing" ||
         payoutStatus === "verified"));
 
-  if (loan.loanStatus === "Review") {
+  if (loan.loanStatus === "Company Review") {
+    statusKey = "company-review";
+    title = "Waiting for company approval";
+    message =
+      "Your company HR is reviewing this request. Once they confirm you are in good standing, SpeedCash can complete approval.";
+  } else if (loan.loanStatus === "Review") {
     statusKey = "review";
-    title = "Loan under review";
-    message = "Please be patient. Customer service will call to verify your application.";
+    title =
+      loan.loanChannel === "company"
+        ? "Waiting for SpeedCash approval"
+        : "Loan under review";
+    message =
+      loan.loanChannel === "company"
+        ? "Your company approved this request. SpeedCash is completing the final approval."
+        : "Please be patient. Customer service will call to verify your application.";
   } else if (loan.loanStatus === "Rejected") {
     statusKey = "rejected";
     title = "Loan rejected";
@@ -1669,7 +1685,10 @@ const buildPortalSummaryData = async (req, phone) => {
     loanHistory: refreshedLoans,
     paymentHistory,
     activeLoan: buildActiveLoanView(syncedUser, refreshedConfig, refreshedLoans),
-    offer: buildPortalOffer(syncedUser, refreshedConfig, refreshedLoans),
+    offer:
+      syncedUser?.accountType === "company"
+        ? await buildCompanyOffer(syncedUser, refreshedConfig, refreshedLoans)
+        : buildPortalOffer(syncedUser, refreshedConfig, refreshedLoans),
     content: buildPortalContent(refreshedConfig),
     lifecycleConfig: buildLifecycleConfig(refreshedConfig),
     country: resolveCountryProfile({
@@ -2060,6 +2079,8 @@ router.post("/auth/login", async (req, res) => {
         userId: access.userId || "",
         customerId: access.customerId || "",
         hasProfile: Boolean(existingUser),
+        accountType: existingUser?.accountType || access.accountType || "individual",
+        companyCode: existingUser?.companyCode || access.companyCode || "",
         customer: existingUser || null,
         draftApplication: access.draftApplication || null,
         country: resolveCountryProfile({
@@ -2108,12 +2129,20 @@ router.post("/portal/summary", async (req, res) => {
         ? await syncUserLoanSnapshotWithCollection(customer, globalLoans)
         : customer;
     const resolvedCustomer = await resolveUserMediaUrls(req, syncedCustomer);
+    const offer =
+      syncedCustomer?.accountType === "company"
+        ? await buildCompanyOffer(syncedCustomer, systemConfig, globalLoans)
+        : syncedCustomer
+        ? buildPortalOffer(syncedCustomer, systemConfig, globalLoans)
+        : null;
 
     return res.status(200).json({
       success: 1,
       data: {
         phone,
         hasProfile: Boolean(syncedCustomer),
+        accountType: syncedCustomer?.accountType || access.accountType || "individual",
+        companyCode: syncedCustomer?.companyCode || access.companyCode || "",
         customer: resolvedCustomer || null,
         loanHistory: globalLoans,
         draftApplication: access.draftApplication || null,
@@ -2122,7 +2151,7 @@ router.post("/portal/summary", async (req, res) => {
           customer: syncedCustomer,
           access,
         }),
-        offer: syncedCustomer ? buildPortalOffer(syncedCustomer, systemConfig, globalLoans) : null,
+        offer,
         content: buildPortalContent(systemConfig),
         lifecycleConfig: buildLifecycleConfig(systemConfig),
         activeLoan: syncedCustomer
@@ -3198,6 +3227,32 @@ router.post("/portal/apply-loan", async (req, res) => {
       return res.status(404).json({
         success: 0,
         message: "Customer profile not found. Complete registration first.",
+      });
+    }
+
+    if (user.accountType === "company") {
+      const companyResult = await applyCompanyLoan({
+        user,
+        amount,
+        useLoan,
+        gpsLocation: req.body?.gpsLocation || "",
+      });
+
+      if (!companyResult.success) {
+        return res.status(400).json(companyResult);
+      }
+
+      const refreshedLoans = await Loans.find({ userId: user.userId }).lean();
+      const refreshedUser = await User.findById(user._id).lean();
+
+      return res.status(200).json({
+        success: 1,
+        message: companyResult.message,
+        data: {
+          loan: companyResult.data,
+          offer: await buildCompanyOffer(refreshedUser, systemConfig, refreshedLoans),
+          activeLoan: buildActiveLoanView(refreshedUser, systemConfig, refreshedLoans),
+        },
       });
     }
 

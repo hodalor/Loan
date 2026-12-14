@@ -5,7 +5,7 @@ const router = express.Router();
 
 router.get("/getLoans", async (req, res) => {
   try {
-    const loans = await Loans.find();
+    const loans = await Loans.find({ loanChannel: { $ne: "company" } });
 
     if (!loans)
       return res.status(404).json({

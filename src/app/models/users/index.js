@@ -397,6 +397,65 @@ const loanSchema = new mongoose.Schema({
     required: false,
     unique: false,
   },
+  loanChannel: {
+    type: String,
+    required: false,
+    unique: false,
+    default: "individual",
+  },
+  companyId: {
+    type: String,
+    required: false,
+    unique: false,
+    default: "",
+  },
+  companyCode: {
+    type: String,
+    required: false,
+    unique: false,
+    default: "",
+  },
+  companyName: {
+    type: String,
+    required: false,
+    unique: false,
+    default: "",
+  },
+  employeeId: {
+    type: String,
+    required: false,
+    unique: false,
+    default: "",
+  },
+  companyApprovalStatus: {
+    type: String,
+    required: false,
+    unique: false,
+    default: "",
+  },
+  companyApprovedBy: {
+    type: String,
+    required: false,
+    unique: false,
+    default: "",
+  },
+  companyApprovedAt: {
+    type: Date,
+    required: false,
+    unique: false,
+  },
+  companyApprovalComment: {
+    type: String,
+    required: false,
+    unique: false,
+    default: "",
+  },
+  adminApprovalStatus: {
+    type: String,
+    required: false,
+    unique: false,
+    default: "",
+  },
   auditCaseStatus: {
     type: String, //assigned,not-assigned
     required: false,
@@ -556,6 +615,30 @@ const userSchema = new mongoose.Schema(
       type: Boolean,
       required: true,
       unique: false,
+    },
+    accountType: {
+      type: String,
+      required: false,
+      unique: false,
+      default: "individual",
+    },
+    companyId: {
+      type: String,
+      required: false,
+      unique: false,
+      default: "",
+    },
+    companyCode: {
+      type: String,
+      required: false,
+      unique: false,
+      default: "",
+    },
+    companyEmployeeId: {
+      type: String,
+      required: false,
+      unique: false,
+      default: "",
     },
     level: {
       type: String,
@@ -841,5 +924,7 @@ userSchema.index({ phone: 1 });
 userSchema.index({ email: 1 });
 userSchema.index({ createdAt: -1 });
 userSchema.index({ isActive: 1, createdAt: -1 });
+userSchema.index({ accountType: 1, companyId: 1 });
+userSchema.index({ companyCode: 1 });
 
 module.exports = mongoose.model("User", userSchema);

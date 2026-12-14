@@ -31,6 +31,9 @@ const USER_SUMMARY_PROJECTION = [
   "loan.paymentStatus",
   "loan.acumulatedOverDue",
   "loan.loans.ID",
+  "accountType",
+  "companyId",
+  "companyCode",
 ].join(" ");
 const PAYMENT_STATUSES = ["Payed", "Paid"];
 const isSettledPaymentStatus = (status = "") =>
@@ -106,7 +109,9 @@ const filterCollectionLoans = (loans = [], users = [], userName = "") => {
 const findAdmins = () => Admins.find().select(ADMIN_PROJECTION).sort({ createdAt: -1 }).lean();
 const findUsers = () =>
   Users.find().select(USER_SUMMARY_PROJECTION).sort({ createdAt: -1 }).lean();
-const findLoans = (filter = {}) => Loans.find(filter).sort({ doa: -1 }).lean();
+const INDIVIDUAL_LOAN_FILTER = { loanChannel: { $ne: "company" } };
+const findLoans = (filter = {}) =>
+  Loans.find({ ...INDIVIDUAL_LOAN_FILTER, ...filter }).sort({ doa: -1 }).lean();
 
 router.get("/getData/:id", async (req, res) => {
   try {

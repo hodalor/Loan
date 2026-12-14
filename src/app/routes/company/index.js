@@ -1,0 +1,351 @@
+const express = require("express");
+const Loans = require("../../models/loans");
+const User = require("../../models/users");
+const {
+  Company,
+  CompanyEmployee,
+  CompanyStaff,
+  publicCompany,
+  publicEmployee,
+  publicStaff,
+  buildEmployeePayload,
+  approveCompanyLoanByHr,
+  rejectCompanyLoan,
+  sanitize,
+  _decrypt,
+} = require("../../services/company");
+
+const router = express.Router();
+
+const getStaffFromRequest = async (req) => {
+  const staffId = sanitize(req.header("x-company-staff-id") || req.body?.staffId || req.query.staffId);
+  if (!staffId) return null;
+  return CompanyStaff.findById(staffId);
+};
+
+const requireStaff = async (req, res) => {
+  const staff = await getStaffFromRequest(req);
+  if (!staff || !staff.isActive) {
+    res.status(401).json({
+      success: 0,
+      message: "Company HR login is required.",
+    });
+    return null;
+  }
+  return staff;
+};
+
+router.post("/auth/login", async (req, res) => {
+  try {
+    const email = sanitize(req.body?.email).toLowerCase();
+    const password = sanitize(req.body?.password);
+
+    if (!email || !password) {
+      return res.status(400).json({
+        success: 0,
+        message: "Email and password are required.",
+      });
+    }
+
+    const staff = await CompanyStaff.findOne({ email });
+    if (!staff) {
+      return res.status(400).json({
+        success: 0,
+        message: "Company account was not found.",
+      });
+    }
+
+    if (!staff.isActive) {
+      return res.status(401).json({
+        success: 0,
+        message: "This HR account is inactive. Contact SpeedCash admin.",
+      });
+    }
+
+    const decrypted = await _decrypt(staff.password);
+    if (decrypted !== password) {
+      return res.status(400).json({
+        success: 0,
+        message: "Email or password is not correct.",
+      });
+    }
+
+    const company = await Company.findById(staff.companyId);
+    if (!company || company.status !== "active") {
+      return res.status(401).json({
+        success: 0,
+        message: "This company is not active.",
+      });
+    }
+
+    staff.lastLoginAt = new Date();
+    await staff.save();
+
+    return res.status(200).json({
+      success: 1,
+      message: "Login successful.",
+      data: {
+        staff: publicStaff(staff),
+        company: publicCompany(company),
+      },
+    });
+  } catch (error) {
+    console.log(error);
+    return res.status(500).json({
+      success: 0,
+      message: "Internal error: code(500)!",
+    });
+  }
+});
+
+router.get("/portal/summary", async (req, res) => {
+  try {
+    const staff = await requireStaff(req, res);
+    if (!staff) return;
+
+    const company = await Company.findById(staff.companyId);
+    const [employees, loans] = await Promise.all([
+      CompanyEmployee.find({ companyId: staff.companyId }).sort({ createdAt: -1 }),
+      Loans.find({ companyId: String(staff.companyId), loanChannel: "company" }).sort({ doa: -1 }).lean(),
+    ]);
+
+    const pending = loans.filter((item) => item.companyApprovalStatus === "pending");
+    const waitingAdmin = loans.filter(
+      (item) => item.companyApprovalStatus === "approved" && item.adminApprovalStatus === "pending"
+    );
+    const granted = loans.filter((item) => item.loanStatus === "Granted");
+
+    return res.status(200).json({
+      success: 1,
+      data: {
+        staff: publicStaff(staff),
+        company: publicCompany(company),
+        stats: {
+          employees: employees.length,
+          onboarded: employees.filter((item) => item.status === "onboarded").length,
+          enrolled: employees.filter((item) => item.status === "enrolled").length,
+          pendingCompany: pending.length,
+          waitingAdmin: waitingAdmin.length,
+          granted: granted.length,
+        },
+        employees: employees.map((item) => publicEmployee(item)),
+        loans,
+      },
+    });
+  } catch (error) {
+    console.log(error);
+    return res.status(500).json({
+      success: 0,
+      message: "Internal error: code(500)!",
+    });
+  }
+});
+
+router.get("/employees", async (req, res) => {
+  try {
+    const staff = await requireStaff(req, res);
+    if (!staff) return;
+
+    const filter = { companyId: staff.companyId };
+    if (req.query.status) filter.status = req.query.status;
+    const employees = await CompanyEmployee.find(filter).sort({ createdAt: -1 });
+
+    return res.status(200).json({
+      success: 1,
+      data: employees.map((item) => publicEmployee(item)),
+    });
+  } catch (error) {
+    console.log(error);
+    return res.status(500).json({
+      success: 0,
+      message: "Internal error: code(500)!",
+    });
+  }
+});
+
+router.post("/employees", async (req, res) => {
+  try {
+    const staff = await requireStaff(req, res);
+    if (!staff) return;
+
+    const company = await Company.findById(staff.companyId);
+    const rows = Array.isArray(req.body?.employees) ? req.body.employees : [req.body];
+    const created = [];
+    const skipped = [];
+    const enrolledBy = `${staff.firstName} ${staff.lastName}`.trim();
+
+    for (const row of rows) {
+      const payload = buildEmployeePayload(company, row, enrolledBy);
+      if (!payload.firstName || !payload.lastName || !payload.idNumber || !payload.dob || !payload.phone) {
+        skipped.push({
+          message: "First name, last name, ID number, date of birth and phone are required.",
+        });
+        continue;
+      }
+
+      const existing = await CompanyEmployee.findOne({
+        companyId: company._id,
+        idNumberKey: payload.idNumberKey,
+        phoneKey: payload.phoneKey,
+      });
+      if (existing) {
+        skipped.push({ message: "Employee already enrolled." });
+        continue;
+      }
+
+      const employee = await CompanyEmployee.create(payload);
+      created.push(publicEmployee(employee));
+    }
+
+    return res.status(201).json({
+      success: 1,
+      message: `${created.length} employee(s) enrolled.`,
+      data: { created, skipped },
+    });
+  } catch (error) {
+    console.log(error);
+    return res.status(500).json({
+      success: 0,
+      message: "Internal error: code(500)!",
+    });
+  }
+});
+
+router.patch("/employees/:employeeId", async (req, res) => {
+  try {
+    const staff = await requireStaff(req, res);
+    if (!staff) return;
+
+    const employee = await CompanyEmployee.findOne({
+      _id: req.params.employeeId,
+      companyId: staff.companyId,
+    });
+    if (!employee) {
+      return res.status(404).json({ success: 0, message: "Employee was not found." });
+    }
+
+    const company = await Company.findById(staff.companyId);
+    const next = buildEmployeePayload(company, { ...employee.toObject(), ...req.body }, employee.enrolledBy);
+    Object.assign(employee, {
+      firstName: next.firstName || employee.firstName,
+      lastName: next.lastName || employee.lastName,
+      middleName: next.middleName,
+      idNumber: next.idNumber || employee.idNumber,
+      idNumberKey: next.idNumberKey || employee.idNumberKey,
+      dob: next.dob || employee.dob,
+      dobKey: next.dobKey || employee.dobKey,
+      phone: next.phone || employee.phone,
+      phoneKey: next.phoneKey || employee.phoneKey,
+      email: next.email,
+      gender: next.gender,
+      jobTitle: next.jobTitle,
+      department: next.department,
+      eligibleAmount: next.eligibleAmount,
+      interestRate: next.interestRate,
+      payoutNumber: next.payoutNumber,
+      payoutOperator: next.payoutOperator,
+      standing: next.standing || employee.standing,
+      notes: next.notes,
+      isActive: req.body?.isActive !== undefined ? Boolean(req.body.isActive) : employee.isActive,
+    });
+    await employee.save();
+
+    return res.status(200).json({
+      success: 1,
+      data: publicEmployee(employee),
+    });
+  } catch (error) {
+    console.log(error);
+    return res.status(500).json({
+      success: 0,
+      message: "Internal error: code(500)!",
+    });
+  }
+});
+
+router.get("/loans", async (req, res) => {
+  try {
+    const staff = await requireStaff(req, res);
+    if (!staff) return;
+
+    const filter = { companyId: String(staff.companyId), loanChannel: "company" };
+    if (req.query.status === "pending") filter.companyApprovalStatus = "pending";
+    if (req.query.status === "approved") filter.companyApprovalStatus = "approved";
+    if (req.query.status === "granted") filter.loanStatus = "Granted";
+
+    const loans = await Loans.find(filter).sort({ doa: -1 }).lean();
+    const userIds = [...new Set(loans.map((item) => item.userId).filter(Boolean))];
+    const users = userIds.length
+      ? await User.find({ userId: { $in: userIds } })
+          .select("userId phone IDinfo")
+          .lean()
+      : [];
+    const userMap = new Map(users.map((item) => [item.userId, item]));
+
+    return res.status(200).json({
+      success: 1,
+      data: loans.map((loan) => {
+        const customer = userMap.get(loan.userId) || {};
+        return {
+          ...loan,
+          phone: customer.phone || "",
+          name: customer.IDinfo
+            ? `${customer.IDinfo.firstName || ""} ${customer.IDinfo.lastName || ""}`.trim()
+            : "",
+          idNumber: customer.IDinfo?.gCardNumber || "",
+        };
+      }),
+    });
+  } catch (error) {
+    console.log(error);
+    return res.status(500).json({
+      success: 0,
+      message: "Internal error: code(500)!",
+    });
+  }
+});
+
+router.patch("/loans/:id/approve", async (req, res) => {
+  try {
+    const staff = await requireStaff(req, res);
+    if (!staff) return;
+
+    const result = await approveCompanyLoanByHr({
+      loanId: req.params.id,
+      staff,
+      comment: sanitize(req.body?.comment),
+    });
+
+    return res.status(result.success ? 200 : 400).json(result);
+  } catch (error) {
+    console.log(error);
+    return res.status(500).json({
+      success: 0,
+      message: "Internal error: code(500)!",
+    });
+  }
+});
+
+router.patch("/loans/:id/reject", async (req, res) => {
+  try {
+    const staff = await requireStaff(req, res);
+    if (!staff) return;
+
+    const result = await rejectCompanyLoan({
+      loanId: req.params.id,
+      reviewerName: `${staff.firstName} ${staff.lastName}`.trim(),
+      comment: sanitize(req.body?.comment),
+      actor: "company",
+    });
+
+    return res.status(result.success ? 200 : 400).json(result);
+  } catch (error) {
+    console.log(error);
+    return res.status(500).json({
+      success: 0,
+      message: "Internal error: code(500)!",
+    });
+  }
+});
+
+module.exports = router;

@@ -7,6 +7,7 @@ const unblockUser = require("./unblockUser");
 const verifyUser = require("./verifyUser");
 const updateIdCard = require("./updateId");
 const customerAuth = require("./customerAuth");
+const companyAuth = require("./companyAuth");
 
 module.exports = {
   createUser,
@@ -18,4 +19,5 @@ module.exports = {
   verifyUser,
   updateIdCard,
   customerAuth,
+  companyAuth,
 };
