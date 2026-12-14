@@ -6,6 +6,12 @@ import {
   verifyCustomerOtp,
 } from "./api/customerAuth";
 import {
+  matchCompanyEmployee,
+  requestCompanyOtp,
+  setCompanyPin,
+} from "./api/company";
+import CompanyPortal from "./CompanyPortal";
+import {
   applyCustomerLoan,
   extendCustomerLoan,
   fetchExtensionSummary,
@@ -170,6 +176,12 @@ const buildInitialState = () => ({
   pinSetup: {
     pin: "",
     confirmPin: "",
+  },
+  companyJoin: {
+    companyCode: "",
+    idNumber: "",
+    dob: "",
+    phone: "",
   },
   personal: {
     firstName: "",
@@ -775,7 +787,7 @@ function App() {
   const firebaseConfirmationRef = useRef(null);
   const portalSessionRestoredRef = useRef(false);
   const manualCountrySelectionRef = useRef(false);
-  const [screen, setScreen] = useState("login");
+  const [screen, setScreen] = useState("channel");
   const [activeTab, setActiveTab] = useState("home");
   const [authMode, setAuthMode] = useState("signup");
   const [otpRequested, setOtpRequested] = useState(false);
@@ -807,8 +819,9 @@ function App() {
   const [brandLogoLoadFailed, setBrandLogoLoadFailed] = useState(false);
   const [appMessage, setAppMessage] = useState({
     type: "info",
-    text: "Sign in with phone number and your 4-digit PIN, or create a new application.",
+    text: "Choose individual lending or continue under your company.",
   });
+  const [companyMatch, setCompanyMatch] = useState(null);
 
   const activeStep = APPLICATION_STEPS[applicationStep];
   const payloadPreview = useMemo(() => buildPayloadPreview(formData), [formData]);
@@ -1684,6 +1697,11 @@ function App() {
       return;
     }
 
+    if (authMode === "company-join") {
+      await handleSetCompanyPin();
+      return;
+    }
+
     setAuthLoading(true);
     const response = await setCustomerPin({
       phone,
@@ -1741,6 +1759,98 @@ function App() {
     setActiveTab("apply");
     setScreen("portal");
     showMessage("success", "PIN saved. Complete your profile to unlock loan offers.");
+  };
+
+    const handleMatchCompany = async () => {
+    const payload = {
+      companyCode: formData.companyJoin.companyCode.trim(),
+      idNumber: formData.companyJoin.idNumber.trim(),
+      dob: formData.companyJoin.dob.trim(),
+      phone: formData.companyJoin.phone.trim(),
+    };
+
+    if (!payload.companyCode || !payload.idNumber || !payload.dob || !payload.phone) {
+      showMessage("error", "Enter company code, ID number, date of birth and phone.");
+      return;
+    }
+
+    setAuthLoading(true);
+    const matched = await matchCompanyEmployee(payload);
+    if (matched.success === 0) {
+      setAuthLoading(false);
+      showMessage("error", matched.message || "Those details did not match a company profile.");
+      return;
+    }
+
+    setCompanyMatch(matched.data);
+    const otpResponse = await requestCompanyOtp(payload);
+    setAuthLoading(false);
+    if (otpResponse.success === 0) {
+      showMessage("error", otpResponse.message || "Could not request OTP.");
+      return;
+    }
+
+    setFormData((current) => ({
+      ...current,
+      otp: {
+        ...current.otp,
+        phone: matched.data?.phone || payload.phone,
+        otp: "",
+      },
+      companyJoin: {
+        ...current.companyJoin,
+        phone: matched.data?.phone || payload.phone,
+      },
+    }));
+    setOtpRequested(true);
+    setAuthMode("company-join");
+    setScreen("otp");
+    showMessage(
+      "success",
+      otpResponse.data?.demoOtp
+        ? `Matched ${matched.data?.employee?.fullName || "employee"}. Demo OTP: ${otpResponse.data.demoOtp}`
+        : `Matched ${matched.data?.employee?.fullName || "your company profile"}. Enter the OTP sent to your phone.`
+    );
+  };
+
+  const handleSetCompanyPin = async () => {
+    const pin = formData.pinSetup.pin.trim();
+    const confirmPin = formData.pinSetup.confirmPin.trim();
+    if (!/^\d{4}$/.test(pin) || pin !== confirmPin) {
+      showMessage("error", "Enter the same 4-digit PIN twice.");
+      return;
+    }
+    if (!signupTermsAccepted) {
+      showMessage("error", "Accept the terms to continue.");
+      return;
+    }
+
+    setAuthLoading(true);
+    const response = await setCompanyPin({
+      ...formData.companyJoin,
+      pin,
+      firebaseIdToken,
+    });
+    setAuthLoading(false);
+
+    if (response.success === 0) {
+      showMessage("error", response.message || "Could not set PIN.");
+      return;
+    }
+
+    hydratePortalData(
+      {
+        ...(response.data || {}),
+        hasProfile: true,
+        accountType: "company",
+      },
+      response.data?.phone || formData.companyJoin.phone
+    );
+    setScreen("portal");
+    setActiveTab("home");
+    setApplyMode("loan");
+    showMessage("success", "Company account ready. You can now apply from your payroll offer.");
+    await loadPortalSummary(response.data?.phone || formData.companyJoin.phone, { quiet: true });
   };
 
   const handleLogin = async () => {
@@ -2256,11 +2366,108 @@ function App() {
 
         <InstallAppPrompt />
 
-        {screen !== "portal" ? (
+        {screen === "company-hr" ? (
+          <CompanyPortal onBackToCustomer={() => setScreen("channel")} />
+        ) : null}
+
+        {screen !== "portal" && screen !== "company-hr" ? (
           <section className="form-card form-card-auth">
             <div className="message-stack">
               <div className={`message-banner message-${appMessage.type}`}>{appMessage.text}</div>
             </div>
+
+            {screen === "channel" ? (
+              <>
+                <div className="section-head compact-head">
+                  <div>
+                    <p className="section-kicker">Get started</p>
+                    <h2>How are you applying?</h2>
+                  </div>
+                </div>
+                <div className="channel-choice-grid">
+                  <button
+                    type="button"
+                    className="channel-choice-card"
+                    onClick={() => {
+                      setScreen("login");
+                      showMessage("info", "Sign in with phone number and your 4-digit PIN, or create a new application.");
+                    }}
+                  >
+                    <strong>Individual</strong>
+                    <span>Register yourself and go through the normal loan application.</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="channel-choice-card"
+                    onClick={() => {
+                      setScreen("company-join");
+                      showMessage("info", "Enter the details your company enrolled. They must match exactly.");
+                    }}
+                  >
+                    <strong>Company employee</strong>
+                    <span>Use your company code, ID number, date of birth and phone.</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="channel-choice-card"
+                    onClick={() => setScreen("company-hr")}
+                  >
+                    <strong>Company HR</strong>
+                    <span>Enroll staff and approve employee loan requests.</span>
+                  </button>
+                </div>
+              </>
+            ) : null}
+
+            {screen === "company-join" ? (
+              <>
+                <div className="section-head compact-head">
+                  <div>
+                    <p className="section-kicker">Company lending</p>
+                    <h2>Join your company</h2>
+                  </div>
+                </div>
+                <div className="form-grid single">
+                  <Field
+                    label="Company code"
+                    placeholder="e.g. ABC4821"
+                    value={formData.companyJoin.companyCode}
+                    onChange={(value) => updateSection("companyJoin", "companyCode", value)}
+                  />
+                  <Field
+                    label="ID number"
+                    placeholder="National ID"
+                    value={formData.companyJoin.idNumber}
+                    onChange={(value) => updateSection("companyJoin", "idNumber", value)}
+                  />
+                  <Field
+                    label="Date of birth"
+                    type="date"
+                    value={formData.companyJoin.dob}
+                    onChange={(value) => updateSection("companyJoin", "dob", value)}
+                  />
+                  <Field
+                    label="Phone number"
+                    placeholder={selectedCountry?.phoneExample || "0240000000"}
+                    value={formData.companyJoin.phone}
+                    onChange={(value) => updateSection("companyJoin", "phone", value)}
+                  />
+                </div>
+                <div className="actions">
+                  <button type="button" className="ghost-btn" onClick={() => setScreen("channel")}>
+                    Back
+                  </button>
+                  <button
+                    type="button"
+                    className="primary-btn"
+                    onClick={handleMatchCompany}
+                    disabled={authLoading}
+                  >
+                    {authLoading ? "Checking..." : "Continue"}
+                  </button>
+                </div>
+              </>
+            ) : null}
 
             {screen === "login" ? (
               <>
@@ -2294,6 +2501,9 @@ function App() {
                   <button type="button" className="inline-link" onClick={() => switchToOtpFlow("reset")}>
                     Forgot PIN?
                   </button>
+                  <button type="button" className="inline-link" onClick={() => setScreen("channel")}>
+                    Change path
+                  </button>
                 </div>
 
                 <div className="actions single-action">
@@ -2313,7 +2523,13 @@ function App() {
               <>
                 <div className="section-head compact-head">
                   <div>
-                    <p className="section-kicker">{authMode === "reset" ? "Reset access" : "New application"}</p>
+                    <p className="section-kicker">
+                      {authMode === "reset"
+                        ? "Reset access"
+                        : authMode === "company-join"
+                        ? "Company employee"
+                        : "New application"}
+                    </p>
                     <h2>Verify phone</h2>
                   </div>
                 </div>
@@ -2365,7 +2581,7 @@ function App() {
                     onClick={() => {
                       resetOtpVerificationState();
                       setOtpRequested(false);
-                      setScreen("login");
+                      setScreen(authMode === "company-join" ? "company-join" : "login");
                     }}
                     disabled={authLoading}
                   >
@@ -2742,6 +2958,21 @@ function LoanApplyTab({
     lifecycleConfig?.requiresMobileMoneyOperator === true;
 
   if (!offer.canApply) {
+    if (activeLoan?.statusKey === "company-review") {
+      return (
+        <div className="portal-stack">
+          <div className="loan-lock-card">
+            <div className="offer-card-head">
+              <p className="section-kicker">Company review</p>
+              <h2>{activeLoan.title}</h2>
+            </div>
+            <span className="status-pill">{activeLoan.status}</span>
+            <p className="lock-copy">{activeLoan.message}</p>
+          </div>
+        </div>
+      );
+    }
+
     if (activeLoan?.statusKey === "review") {
       return (
         <div className="portal-stack">
