@@ -21,6 +21,18 @@ const toNumber = (value, fallback = 0) => {
   if (Number.isNaN(parsed)) return fallback;
   return parsed;
 };
+const isMongoObjectId = (value = "") => /^[a-fA-F0-9]{24}$/.test(sanitize(value));
+const findCompanyLoanByRef = (loanId) => {
+  const id = sanitize(loanId);
+  if (!id) return Promise.resolve(null);
+  if (isMongoObjectId(id)) {
+    return Loans.findOne({
+      loanChannel: "company",
+      $or: [{ ID: id }, { _id: id }],
+    });
+  }
+  return Loans.findOne({ loanChannel: "company", ID: id });
+};
 
 const normalizeIdNumber = (value = "") =>
   sanitizeUpper(value).replace(/[\s-]+/g, "");
@@ -61,6 +73,15 @@ const normalizePhoneKey = (value = "") => {
   if (!digits) return "";
   const withoutLeadingZero = digits.replace(/^0+/, "");
   return withoutLeadingZero || digits;
+};
+
+const inferMobileOperator = (phone = "") => {
+  const local = normalizePhoneKey(phone).replace(/^233/, "");
+  const prefix = local.slice(0, 2);
+  if (["24", "54", "55", "59"].includes(prefix)) return "MTN";
+  if (["20", "50"].includes(prefix)) return "Vodafone";
+  if (["26", "56", "27", "57"].includes(prefix)) return "AirtelTigo";
+  return "MTN";
 };
 
 const phoneCandidates = (value = "") => {
@@ -251,13 +272,28 @@ const findMatchingEmployee = async ({ companyCode, idNumber, dob, phone }) => {
     };
   }
 
-  const employee = await CompanyEmployee.findOne({
+  const baseFilter = {
     companyId: company._id,
-    idNumberKey,
-    dobKey,
-    phoneKey,
-    isActive: true,
-  });
+    isActive: { $ne: false },
+  };
+
+  const employee =
+    (await CompanyEmployee.findOne({
+      ...baseFilter,
+      idNumberKey,
+      dobKey,
+      phoneKey,
+    })) ||
+    (await CompanyEmployee.findOne({
+      ...baseFilter,
+      idNumberKey,
+      phoneKey,
+    })) ||
+    (await CompanyEmployee.findOne({
+      ...baseFilter,
+      idNumberKey,
+      dobKey,
+    }));
 
   if (!employee) {
     return {
@@ -392,7 +428,7 @@ const createCompanyUserFromEmployee = async ({ company, employee, access }) => {
     paymentMethods: [
       {
         method: employee.payoutNumber || employee.phone,
-        operator: employee.payoutOperator || "",
+        operator: employee.payoutOperator || inferMobileOperator(employee.phone),
         email: employee.email || "",
         isVerified: true,
       },
@@ -425,6 +461,18 @@ const createCompanyUserFromEmployee = async ({ company, employee, access }) => {
   return savedUser;
 };
 
+const hasOpenCompanyLoan = (user = {}, globalLoans = []) => {
+  const loans = (Array.isArray(globalLoans) && globalLoans.length
+    ? globalLoans
+    : user?.loan?.loans || []).filter(Boolean);
+  return loans.some((loan) => {
+    const status = String(loan.loanStatus || "");
+    if (status === "Company Review" || status === "Review") return true;
+    if (status === "Granted") return !isSettledCompanyLoan(loan);
+    return false;
+  });
+};
+
 const buildCompanyOffer = async (user = {}, systemConfig = {}, globalLoans = []) => {
   const employee = user.companyEmployeeId
     ? await CompanyEmployee.findById(user.companyEmployeeId).lean()
@@ -452,6 +500,7 @@ const buildCompanyOffer = async (user = {}, systemConfig = {}, globalLoans = [])
     employee?.standing !== "flagged" &&
     company?.status === "active" &&
     !Boolean(user.loan?.isApplied) &&
+    !hasOpenCompanyLoan(user, globalLoans) &&
     maxAmount > 0;
 
   return {
@@ -472,7 +521,7 @@ const buildCompanyOffer = async (user = {}, systemConfig = {}, globalLoans = [])
       : [
           {
             method: employee?.payoutNumber || user.phone,
-            operator: employee?.payoutOperator || "",
+            operator: employee?.payoutOperator || inferMobileOperator(employee?.phone || user.phone),
             email: user.email || "",
             isVerified: true,
           },
@@ -519,8 +568,12 @@ const applyCompanyLoan = async ({ user, amount, useLoan = "Payroll advance", gps
     return { success: false, message: "You are not eligible for loans, please contact support." };
   }
 
-  if (user.loan?.isApplied) {
-    return { success: false, message: "You already have an active loan in the system." };
+  const existingLoans = await Loans.find({ userId: user.userId }).lean();
+  if (user.loan?.isApplied || hasOpenCompanyLoan(user, existingLoans)) {
+    return {
+      success: false,
+      message: "You already have a loan under review. Please be patient.",
+    };
   }
 
   const requestedAmount = toMoney(amount || employee.eligibleAmount);
@@ -538,7 +591,7 @@ const applyCompanyLoan = async ({ user, amount, useLoan = "Payroll advance", gps
   const repaymentAmount = toMoney(requestedAmount + interestAmount);
   const generatedID = (await _generateString(6)).trim();
   const payoutMethod = employee.payoutNumber || user.phone;
-  const payoutOperator = employee.payoutOperator || "";
+  const payoutOperator = employee.payoutOperator || inferMobileOperator(employee.phone);
 
   const loans = {
     userId: user.userId,
@@ -708,10 +761,7 @@ const disburseCompanyLoan = async ({ loan, reviewerName = "", comment = "" }) =>
 };
 
 const approveCompanyLoanByHr = async ({ loanId, staff, comment = "" }) => {
-  const loan = await Loans.findOne({
-    $or: [{ ID: loanId }, { _id: loanId }],
-    loanChannel: "company",
-  });
+  const loan = await findCompanyLoanByRef(loanId);
 
   if (!loan) {
     return { success: false, message: "Company loan was not found." };
@@ -737,6 +787,8 @@ const approveCompanyLoanByHr = async ({ loanId, staff, comment = "" }) => {
   loan.companyApprovedBy = reviewerName;
   loan.companyApprovedAt = new Date();
   loan.companyApprovalComment = comment;
+  loan.rvOfName = reviewerName;
+  loan.rvOfCom = comment;
 
   if (twoStep) {
     loan.loanStatus = "Review";
@@ -754,6 +806,8 @@ const approveCompanyLoanByHr = async ({ loanId, staff, comment = "" }) => {
           "loan.loans.$.companyApprovedBy": reviewerName,
           "loan.loans.$.companyApprovedAt": loan.companyApprovedAt,
           "loan.loans.$.companyApprovalComment": comment,
+          "loan.loans.$.rvOfName": reviewerName,
+          "loan.loans.$.rvOfCom": comment,
           "loan.loans.$.adminApprovalStatus": "pending",
         },
       }
@@ -781,10 +835,7 @@ const approveCompanyLoanByHr = async ({ loanId, staff, comment = "" }) => {
 };
 
 const approveCompanyLoanByAdmin = async ({ loanId, reviewerName = "admin", comment = "" }) => {
-  const loan = await Loans.findOne({
-    $or: [{ ID: loanId }, { _id: loanId }],
-    loanChannel: "company",
-  });
+  const loan = await findCompanyLoanByRef(loanId);
 
   if (!loan) {
     return { success: false, message: "Company loan was not found." };
@@ -815,17 +866,30 @@ const approveCompanyLoanByAdmin = async ({ loanId, reviewerName = "admin", comme
 };
 
 const rejectCompanyLoan = async ({ loanId, reviewerName = "", comment = "", actor = "company" }) => {
-  const loan = await Loans.findOne({
-    $or: [{ ID: loanId }, { _id: loanId }],
-    loanChannel: "company",
-  });
+  const loan = await findCompanyLoanByRef(loanId);
 
   if (!loan) {
     return { success: false, message: "Company loan was not found." };
   }
 
-  const statusField =
-    actor === "admin" ? "adminApprovalStatus" : "companyApprovalStatus";
+  const now = new Date();
+  const isAdmin = actor === "admin";
+  const companyFields = isAdmin
+    ? { adminApprovalStatus: "rejected" }
+    : {
+        companyApprovalStatus: "rejected",
+        companyApprovedBy: reviewerName,
+        companyApprovedAt: now,
+        companyApprovalComment: comment,
+      };
+  const embeddedCompanyFields = isAdmin
+    ? { "loan.loans.$.adminApprovalStatus": "rejected" }
+    : {
+        "loan.loans.$.companyApprovalStatus": "rejected",
+        "loan.loans.$.companyApprovedBy": reviewerName,
+        "loan.loans.$.companyApprovedAt": now,
+        "loan.loans.$.companyApprovalComment": comment,
+      };
 
   await Loans.updateOne(
     { _id: loan._id },
@@ -833,9 +897,9 @@ const rejectCompanyLoan = async ({ loanId, reviewerName = "", comment = "", acto
       $set: {
         loanStatus: "Rejected",
         caseStatus: "Rejected",
-        [statusField]: "rejected",
         rvOfName: reviewerName,
         rvOfCom: comment,
+        ...companyFields,
       },
     }
   );
@@ -848,10 +912,10 @@ const rejectCompanyLoan = async ({ loanId, reviewerName = "", comment = "", acto
         "loan.loanStatus": "Rejected",
         "loan.loans.$.loanStatus": "Rejected",
         "loan.loans.$.caseStatus": "Rejected",
-        [`loan.loans.$.${statusField}`]: "rejected",
         "loan.loans.$.rvOfName": reviewerName,
         "loan.loans.$.rvOfCom": comment,
         "loan.loans.$.isNewLoan": false,
+        ...embeddedCompanyFields,
       },
     }
   );

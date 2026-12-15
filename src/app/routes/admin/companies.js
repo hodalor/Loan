@@ -542,7 +542,11 @@ router.patch("/company-loans/:id/approve", async (req, res) => {
       comment: sanitize(req.body?.comment),
     });
 
-    return res.status(result.success ? 200 : 400).json(result);
+    return res.status(result.success ? 200 : 400).json({
+      success: result.success ? 1 : 0,
+      message: result.message,
+      data: result.data || null,
+    });
   } catch (error) {
     console.log(error);
     return res.status(500).json({
@@ -562,7 +566,11 @@ router.patch("/company-loans/:id/reject", async (req, res) => {
       actor: "admin",
     });
 
-    return res.status(result.success ? 200 : 400).json(result);
+    return res.status(result.success ? 200 : 400).json({
+      success: result.success ? 1 : 0,
+      message: result.message,
+      data: result.data || null,
+    });
   } catch (error) {
     console.log(error);
     return res.status(500).json({

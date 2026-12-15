@@ -448,6 +448,7 @@ const buildCanonicalEmbeddedLoanState = (globalLoans = [], currentLoan = {}) => 
     .map((loan) => ({ ...loan }))
     .sort((left, right) => toLoanTime(right.doa || right.createdAt) - toLoanTime(left.doa || left.createdAt));
   const activeLoan =
+    normalizedLoans.find((loan) => loan.loanStatus === "Company Review") ||
     normalizedLoans.find((loan) => loan.loanStatus === "Review") ||
     normalizedLoans.find((loan) => loan.loanStatus === "Granted" && !isSettledLoan(loan)) ||
     normalizedLoans[0] ||
@@ -456,7 +457,8 @@ const buildCanonicalEmbeddedLoanState = (globalLoans = [], currentLoan = {}) => 
   return {
     isApplied: Boolean(
       activeLoan &&
-        (activeLoan.loanStatus === "Review" ||
+        (activeLoan.loanStatus === "Company Review" ||
+          activeLoan.loanStatus === "Review" ||
           (activeLoan.loanStatus === "Granted" && !isSettledLoan(activeLoan)))
     ),
     loanStatus: activeLoan?.loanStatus || "Not applied",
@@ -3239,7 +3241,10 @@ router.post("/portal/apply-loan", async (req, res) => {
       });
 
       if (!companyResult.success) {
-        return res.status(400).json(companyResult);
+        return res.status(400).json({
+          success: 0,
+          message: companyResult.message || "Could not submit the loan application.",
+        });
       }
 
       const refreshedLoans = await Loans.find({ userId: user.userId }).lean();

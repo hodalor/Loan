@@ -5,7 +5,8 @@ const { _encrypt } = require("../../../libs/encrypt");
 const { getSystemConfig } = require("../../services/systemConfig");
 const {
   requestOtp,
-  consumeVerifiedOtp,
+  readVerifiedOtp,
+  consumeVerifiedOtpKey,
 } = require("../../services/customerAuth");
 const { verifyFirebasePhoneToken } = require("../../services/customerAuth/firebase");
 const {
@@ -141,9 +142,14 @@ router.post("/company/set-pin", async (req, res) => {
         firebaseWebConfig: systemConfig.authVerification?.firebaseWebConfig,
       });
     } else {
-      verification = consumeVerifiedOtp({ phone, purpose: "company-join" });
-      if (!verification?.success) {
-        verification = consumeVerifiedOtp({ phone, purpose: "signup" });
+      const otpPhones = [...new Set([req.body?.phone, phone].filter(Boolean))];
+      const purposes = ["company-join", "signup"];
+      for (const otpPhone of otpPhones) {
+        for (const purpose of purposes) {
+          verification = readVerifiedOtp({ phone: otpPhone, purpose });
+          if (verification?.success) break;
+        }
+        if (verification?.success) break;
       }
     }
 
@@ -179,6 +185,8 @@ router.post("/company/set-pin", async (req, res) => {
       employee: matched.employee,
       access,
     });
+
+    consumeVerifiedOtpKey(verification.key);
 
     return res.status(200).json({
       success: 1,
@@ -228,7 +236,10 @@ router.post("/company/apply-loan", async (req, res) => {
     });
 
     if (!result.success) {
-      return res.status(400).json(result);
+      return res.status(400).json({
+        success: 0,
+        message: result.message || "Could not submit the loan application.",
+      });
     }
 
     const refreshedUser = await User.findById(user._id).lean();
