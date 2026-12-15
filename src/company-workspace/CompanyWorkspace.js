@@ -90,11 +90,12 @@ function Trend({ points = [] }) {
 }
 
 export default function CompanyWorkspace() {
+  const [companyCode, setCompanyCode] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [tone, setTone] = useState("info");
-  const [message, setMessage] = useState("Use the HR email issued when SpeedCash onboarded your company.");
+  const [message, setMessage] = useState("");
   const [session, setSession] = useState(null);
   const [summary, setSummary] = useState(null);
   const [page, setPage] = useState("dashboard");
@@ -134,9 +135,18 @@ export default function CompanyWorkspace() {
     }
   }, [loadSummary]);
 
-  const handleLogin = async () => {
+  const handleLogin = async (event) => {
+    event?.preventDefault?.();
+    if (!companyCode.trim() || !email.trim() || !password) {
+      notify("error", "Enter company code, email and password.");
+      return;
+    }
     setLoading(true);
-    const response = await loginCompanyStaff({ email, password });
+    const response = await loginCompanyStaff({
+      companyCode: companyCode.trim(),
+      email,
+      password,
+    });
     setLoading(false);
     if (response.success === 0) {
       notify("error", response.message || "Login failed.");
@@ -154,6 +164,8 @@ export default function CompanyWorkspace() {
     setSummary(null);
     setPassword("");
     setPage("dashboard");
+    setMessage("");
+    setTone("info");
   };
 
   const handleEnroll = async () => {
@@ -222,19 +234,31 @@ export default function CompanyWorkspace() {
   if (!session) {
     return (
       <div className="hr-shell hr-login">
-        <div className="hr-login-card">
+        <form className="hr-login-card" onSubmit={handleLogin}>
           <div className="hr-brand">
             <span>S</span> SPEED CASH
           </div>
-          <h1>Company workspace</h1>
-          <p>
-            For HR and payroll leads only. Employees apply from the mobile app. This desk is
-            separate from SpeedCash admin.
-          </p>
-          <div className={`hr-banner ${tone}`}>{message}</div>
+          <h1>HR login</h1>
+          {message && (tone === "error" || tone === "success") ? (
+            <div className={`hr-banner ${tone}`}>{message}</div>
+          ) : null}
+          <label className="hr-field">
+            <span>Company code</span>
+            <input
+              value={companyCode}
+              onChange={(event) => setCompanyCode(event.target.value.toUpperCase())}
+              autoCapitalize="characters"
+              autoComplete="off"
+            />
+          </label>
           <label className="hr-field">
             <span>Work email</span>
-            <input value={email} onChange={(event) => setEmail(event.target.value)} />
+            <input
+              type="email"
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
+              autoComplete="username"
+            />
           </label>
           <label className="hr-field">
             <span>Password</span>
@@ -242,14 +266,15 @@ export default function CompanyWorkspace() {
               type="password"
               value={password}
               onChange={(event) => setPassword(event.target.value)}
+              autoComplete="current-password"
             />
           </label>
           <div className="hr-actions" style={{ marginTop: 18 }}>
-            <button type="button" className="hr-btn" onClick={handleLogin} disabled={loading}>
+            <button type="submit" className="hr-btn" disabled={loading}>
               {loading ? "Signing in..." : "Log in"}
             </button>
           </div>
-        </div>
+        </form>
       </div>
     );
   }
@@ -305,9 +330,11 @@ export default function CompanyWorkspace() {
                 : "Company profile"}
             </h1>
           </div>
-          <div className={`hr-banner ${tone}`} style={{ marginTop: 0, maxWidth: 420 }}>
-            {message}
-          </div>
+          {message ? (
+            <div className={`hr-banner ${tone}`} style={{ marginTop: 0, maxWidth: 420 }}>
+              {message}
+            </div>
+          ) : null}
         </div>
 
         {page === "dashboard" ? (
@@ -333,7 +360,6 @@ export default function CompanyWorkspace() {
             <div className="hr-grid">
               <section className="hr-card">
                 <h2>Disbursed vs collected</h2>
-                <p className="muted">Blue is money sent. Green is payroll recovered.</p>
                 <Trend points={analytics.trend || []} />
               </section>
               <section className="hr-card">
@@ -348,7 +374,6 @@ export default function CompanyWorkspace() {
               </section>
               <section className="hr-card">
                 <h2>Waiting on you</h2>
-                <p className="muted">{pendingLoans.length} employee request(s) need a standing check.</p>
                 <div className="hr-hbar">
                   {(analytics.departmentMix || []).map((item) => (
                     <div className="hr-hbar-row" key={item.label}>
@@ -415,7 +440,6 @@ export default function CompanyWorkspace() {
             </section>
             <section className="hr-card">
               <h2>Enroll employee</h2>
-              <p className="muted">They will match this ID, date of birth and phone in the app.</p>
               <div className="hr-form-grid">
                 {Object.entries({
                   firstName: "First name",
@@ -451,11 +475,6 @@ export default function CompanyWorkspace() {
         {page === "loans" ? (
           <section className="hr-card">
             <h2>Confirm good standing, then SpeedCash can pay</h2>
-            <p className="muted">
-              {company.twoStepApproval
-                ? "Two-step is on: your approval is the go-ahead, SpeedCash still sends the money."
-                : "Two-step is off: your approval sends the money immediately."}
-            </p>
             <div style={{ overflow: "auto", marginTop: 16 }}>
               <table className="hr-table">
                 <thead>
@@ -514,9 +533,6 @@ export default function CompanyWorkspace() {
         {page === "payroll" ? (
           <section className="hr-card">
             <h2>Deductions due this cycle</h2>
-            <p className="muted">
-              Use this list when you run payroll. These granted loans are still outstanding.
-            </p>
             <table className="hr-table">
               <thead>
                 <tr>
@@ -553,7 +569,6 @@ export default function CompanyWorkspace() {
         {page === "company" ? (
           <section className="hr-card">
             <h2>{company.name}</h2>
-            <p className="muted">Share the company code with staff. They never log in here.</p>
             <div className="hr-kpis" style={{ marginTop: 16 }}>
               <div className="hr-kpi">
                 <span>Company code</span>

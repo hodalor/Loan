@@ -2025,7 +2025,7 @@
   border: 1px solid var(--border);
   border-radius: 18px;
   background: var(--surface-muted);
-  padding: 14px 16px;
+  padding: 16px;
   cursor: pointer;
 }
 

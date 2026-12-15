@@ -818,7 +818,7 @@ function App() {
   const [brandLogoLoadFailed, setBrandLogoLoadFailed] = useState(false);
   const [appMessage, setAppMessage] = useState({
     type: "info",
-    text: "Choose individual lending or continue under your company.",
+    text: "",
   });
 
   const activeStep = APPLICATION_STEPS[applicationStep];
@@ -873,6 +873,13 @@ function App() {
   }, [brandLogoUrl]);
 
   const showMessage = (type, text) => setAppMessage({ type, text });
+  const clearMessage = () => setAppMessage({ type: "info", text: "" });
+  const goBackToChannel = () => {
+    clearMessage();
+    setScreen("channel");
+  };
+  const showAuthBanner =
+    Boolean(appMessage.text) && (appMessage.type === "error" || appMessage.type === "success");
   const clearPersistedPortalSession = useCallback(() => {
     if (typeof window === "undefined") return;
     window.localStorage.removeItem(PORTAL_SESSION_STORAGE_KEY);
@@ -1134,12 +1141,9 @@ function App() {
 
       if (!restoredData) {
         clearPersistedPortalSession();
-        setScreen("login");
+        setScreen("channel");
         setActiveTab("home");
-        setAppMessage({
-          type: "info",
-          text: "Sign in with phone number and your 4-digit PIN, or create a new application.",
-        });
+        setAppMessage({ type: "info", text: "" });
         return;
       }
 
@@ -1496,12 +1500,7 @@ function App() {
         countryCode: current.login.countryCode || current.personal.countryCode || selectedCountryCode,
       },
     }));
-    showMessage(
-      "info",
-      mode === "reset"
-        ? "Request OTP to reset your 4-digit PIN."
-        : "Request OTP first, then verify to create your web access PIN."
-    );
+    clearMessage();
   };
 
   const handleRequestOtp = async () => {
@@ -1761,7 +1760,7 @@ function App() {
 
     const handleMatchCompany = async () => {
     const payload = {
-      companyCode: formData.companyJoin.companyCode.trim(),
+      companyCode: formData.companyJoin.companyCode.trim().toUpperCase(),
       idNumber: formData.companyJoin.idNumber.trim(),
       dob: formData.companyJoin.dob.trim(),
       phone: formData.companyJoin.phone.trim(),
@@ -1966,12 +1965,12 @@ function App() {
     setApplicationStep((current) =>
       Math.min(current + 1, APPLICATION_STEPS.length - 1)
     );
-    showMessage("info", "Draft saved. Continue with the next screen.");
+    clearMessage();
   };
 
   const previousStep = () => {
     setApplicationStep((current) => Math.max(current - 1, 0));
-    showMessage("info", "Returned to the previous screen.");
+    clearMessage();
   };
 
   const handleSubmit = async () => {
@@ -2316,7 +2315,6 @@ function App() {
       portalContent?.activeCountry?.code || buildDefaultPortalContent().activeCountry.code;
     resetOtpVerificationState();
     clearPersistedPortalSession();
-    setScreen("login");
     setActiveTab("home");
     setApplyMode("profile");
     setApplicationStep(0);
@@ -2334,7 +2332,8 @@ function App() {
     setTransactionReceipt(null);
     setFormData(buildInitialState());
     setOtpRequested(false);
-    showMessage("info", "Sign in with phone number and your 4-digit PIN, or create a new application.");
+    setScreen("channel");
+    clearMessage();
   };
 
   return (
@@ -2365,15 +2364,16 @@ function App() {
 
         {screen !== "portal" ? (
           <section className="form-card form-card-auth">
-            <div className="message-stack">
-              <div className={`message-banner message-${appMessage.type}`}>{appMessage.text}</div>
-            </div>
+            {showAuthBanner ? (
+              <div className="message-stack">
+                <div className={`message-banner message-${appMessage.type}`}>{appMessage.text}</div>
+              </div>
+            ) : null}
 
             {screen === "channel" ? (
               <>
                 <div className="section-head compact-head">
                   <div>
-                    <p className="section-kicker">Get started</p>
                     <h2>How are you applying?</h2>
                   </div>
                 </div>
@@ -2382,23 +2382,21 @@ function App() {
                     type="button"
                     className="channel-choice-card"
                     onClick={() => {
+                      clearMessage();
                       setScreen("login");
-                      showMessage("info", "Sign in with phone number and your 4-digit PIN, or create a new application.");
                     }}
                   >
                     <strong>Individual</strong>
-                    <span>Register yourself and go through the normal loan application.</span>
                   </button>
                   <button
                     type="button"
                     className="channel-choice-card"
                     onClick={() => {
+                      clearMessage();
                       setScreen("company-join");
-                      showMessage("info", "Enter the details your company enrolled. They must match exactly.");
                     }}
                   >
                     <strong>Company employee</strong>
-                    <span>Use your company code, ID number, date of birth and phone.</span>
                   </button>
                 </div>
               </>
@@ -2408,20 +2406,21 @@ function App() {
               <>
                 <div className="section-head compact-head">
                   <div>
-                    <p className="section-kicker">Company lending</p>
                     <h2>Join your company</h2>
                   </div>
                 </div>
                 <div className="form-grid single">
                   <Field
                     label="Company code"
-                    placeholder="e.g. ABC4821"
+                    placeholder="Company code"
                     value={formData.companyJoin.companyCode}
-                    onChange={(value) => updateSection("companyJoin", "companyCode", value)}
+                    onChange={(value) =>
+                      updateSection("companyJoin", "companyCode", value.toUpperCase())
+                    }
                   />
                   <Field
                     label="ID number"
-                    placeholder="National ID"
+                    placeholder="ID number"
                     value={formData.companyJoin.idNumber}
                     onChange={(value) => updateSection("companyJoin", "idNumber", value)}
                   />
@@ -2433,13 +2432,13 @@ function App() {
                   />
                   <Field
                     label="Phone number"
-                    placeholder={selectedCountry?.phoneExample || "0240000000"}
+                    placeholder={selectedCountry?.phoneExample || "Phone number"}
                     value={formData.companyJoin.phone}
                     onChange={(value) => updateSection("companyJoin", "phone", value)}
                   />
                 </div>
                 <div className="actions">
-                  <button type="button" className="ghost-btn" onClick={() => setScreen("channel")}>
+                  <button type="button" className="ghost-btn" onClick={goBackToChannel}>
                     Back
                   </button>
                   <button
@@ -2458,7 +2457,6 @@ function App() {
               <>
                 <div className="section-head compact-head">
                   <div>
-                    <p className="section-kicker">Welcome back</p>
                     <h2>Login</h2>
                   </div>
                 </div>
@@ -2466,14 +2464,14 @@ function App() {
                 <div className="form-grid single">
                   <Field
                     label="Phone number"
-                    placeholder={selectedCountry?.phoneExample || "0240000000"}
+                    placeholder={selectedCountry?.phoneExample || "Phone number"}
                     value={formData.login.phone}
                     onChange={(value) => updateSection("login", "phone", value)}
                   />
                   <Field
                     label="4-digit PIN"
                     type="password"
-                    placeholder="Enter PIN"
+                    placeholder="PIN"
                     value={formData.login.pin}
                     onChange={(value) => updateSection("login", "pin", value)}
                   />
@@ -2486,12 +2484,12 @@ function App() {
                   <button type="button" className="inline-link" onClick={() => switchToOtpFlow("reset")}>
                     Forgot PIN?
                   </button>
-                  <button type="button" className="inline-link" onClick={() => setScreen("channel")}>
-                    Change path
-                  </button>
                 </div>
 
-                <div className="actions single-action">
+                <div className="actions">
+                  <button type="button" className="ghost-btn" onClick={goBackToChannel}>
+                    Back
+                  </button>
                   <button
                     type="button"
                     className="primary-btn"
@@ -2508,13 +2506,6 @@ function App() {
               <>
                 <div className="section-head compact-head">
                   <div>
-                    <p className="section-kicker">
-                      {authMode === "reset"
-                        ? "Reset access"
-                        : authMode === "company-join"
-                        ? "Company employee"
-                        : "New application"}
-                    </p>
                     <h2>Verify phone</h2>
                   </div>
                 </div>
@@ -2550,13 +2541,6 @@ function App() {
                   />
                 </div>
 
-                {otpRequested ? (
-                  <p className="support-copy">
-                    {usingFirebaseOtp
-                      ? `OTP requested for ${formData.otp.phone}. Enter the SMS code sent to your phone.`
-                      : `OTP requested for ${formData.otp.phone}. Use the code shown in the message banner.`}
-                  </p>
-                ) : null}
                 {isRealOtpMode ? <div id="firebase-recaptcha-container" /> : null}
 
                 <div className="actions">
@@ -2566,6 +2550,7 @@ function App() {
                     onClick={() => {
                       resetOtpVerificationState();
                       setOtpRequested(false);
+                      clearMessage();
                       setScreen(authMode === "company-join" ? "company-join" : "login");
                     }}
                     disabled={authLoading}
@@ -2588,7 +2573,6 @@ function App() {
               <>
                 <div className="section-head compact-head">
                   <div>
-                    <p className="section-kicker">{authMode === "reset" ? "Reset PIN" : "Secure account"}</p>
                     <h2>Set 4-digit PIN</h2>
                   </div>
                 </div>
@@ -2643,9 +2627,11 @@ function App() {
         {screen === "portal" ? (
           <section className="form-card portal-card">
             <div className="portal-card-body">
-              <div className="message-stack">
-                <div className={`message-banner message-${appMessage.type}`}>{appMessage.text}</div>
-              </div>
+              {appMessage.text ? (
+                <div className="message-stack">
+                  <div className={`message-banner message-${appMessage.type}`}>{appMessage.text}</div>
+                </div>
+              ) : null}
 
               {portalLoading ? <div className="portal-loading">Loading customer portal...</div> : null}
 
@@ -3559,9 +3545,6 @@ function ProfileApplicationFlow({
         <div>
           <p className="section-kicker">Profile setup</p>
           <h2>{activeStep.label}</h2>
-          <p className="support-copy">
-            Step {applicationStep + 1} of {APPLICATION_STEPS.length}. Finish this screen before moving on.
-          </p>
         </div>
         <span className="section-count">
           {applicationStep + 1}/{APPLICATION_STEPS.length}
@@ -3638,11 +3621,7 @@ function ProfileApplicationFlow({
         <div className="identity-stack">
           <div className="identity-header">
             <div>
-              <p className="section-kicker">Identity check</p>
               <h2>ID verification</h2>
-              <p className="support-copy">
-                Upload the front, back, and a selfie holding your document exactly as shown below.
-              </p>
             </div>
           </div>
 
