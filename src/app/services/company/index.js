@@ -862,6 +862,263 @@ const rejectCompanyLoan = async ({ loanId, reviewerName = "", comment = "", acto
   };
 };
 
+const SETTLED_PAYMENT_STATUSES = ["Paid", "Payed"];
+const isSettledCompanyLoan = (loan = {}) =>
+  SETTLED_PAYMENT_STATUSES.includes(String(loan.paymentStatus || "").trim()) ||
+  (toMoney(loan.repaymentAmount || 0) > 0 &&
+    toMoney(loan.amountPaid || 0) + 0.009 >= toMoney(loan.repaymentAmount || 0));
+
+const isOverdueCompanyLoan = (loan = {}) => {
+  if (String(loan.loanStatus || "") !== "Granted" || isSettledCompanyLoan(loan)) return false;
+  if (!loan.dop) return false;
+  const due = new Date(loan.dop);
+  return !Number.isNaN(due.getTime()) && due.getTime() < Date.now();
+};
+
+const lastMonthBuckets = (count = 6) => {
+  const now = new Date();
+  const buckets = [];
+  for (let index = count - 1; index >= 0; index -= 1) {
+    const date = new Date(now.getFullYear(), now.getMonth() - index, 1);
+    buckets.push({
+      key: `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`,
+      label: date.toLocaleString("en", { month: "short" }),
+      year: date.getFullYear(),
+    });
+  }
+  return buckets;
+};
+
+const monthKeyFromDate = (value) => {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
+};
+
+const emptyMoneyTotals = () => ({
+  disbursed: 0,
+  collected: 0,
+  expected: 0,
+  outstanding: 0,
+  applications: 0,
+  granted: 0,
+  rejected: 0,
+  pendingCompany: 0,
+  pendingAdmin: 0,
+  overdue: 0,
+});
+
+const addLoanToTotals = (totals, loan = {}) => {
+  const amount = toMoney(loan.amount);
+  const expected = toMoney(loan.repaymentAmount);
+  const collected = toMoney(loan.amountPaid);
+  totals.applications += 1;
+  if (loan.companyApprovalStatus === "pending") totals.pendingCompany += 1;
+  if (loan.companyApprovalStatus === "approved" && loan.adminApprovalStatus === "pending") {
+    totals.pendingAdmin += 1;
+  }
+  if (loan.loanStatus === "Rejected") totals.rejected += 1;
+  if (loan.loanStatus === "Granted") {
+    totals.granted += 1;
+    totals.disbursed += amount;
+    totals.expected += expected;
+    totals.collected += collected;
+    totals.outstanding += Math.max(expected - collected, 0);
+    if (isOverdueCompanyLoan(loan)) totals.overdue += 1;
+  }
+  return totals;
+};
+
+const rate = (part, whole) =>
+  whole > 0 ? Number.parseFloat(((part / whole) * 100).toFixed(1)) : 0;
+
+const buildCompanySnapshot = (company, employees = [], loans = []) => {
+  const totals = emptyMoneyTotals();
+  loans.forEach((loan) => addLoanToTotals(totals, loan));
+  const creditLimit = employees.reduce((sum, item) => sum + toMoney(item.eligibleAmount), 0);
+  const onboarded = employees.filter((item) => item.status === "onboarded").length;
+  const flagged = employees.filter((item) => item.standing === "flagged" || item.isActive === false).length;
+
+  return {
+    ...publicCompany(company),
+    employeeCount: employees.length,
+    onboardedCount: onboarded,
+    enrolledCount: Math.max(employees.length - onboarded, 0),
+    flaggedCount: flagged,
+    loanCount: loans.length,
+    pendingCompanyApprovals: totals.pendingCompany,
+    pendingAdminApprovals: totals.pendingAdmin,
+    grantedCount: totals.granted,
+    rejectedCount: totals.rejected,
+    overdueCount: totals.overdue,
+    creditLimit: toMoney(creditLimit),
+    disbursed: toMoney(totals.disbursed),
+    collected: toMoney(totals.collected),
+    expected: toMoney(totals.expected),
+    outstanding: toMoney(totals.outstanding),
+    repaymentRate: rate(totals.collected, totals.expected),
+    utilization: rate(totals.outstanding, creditLimit),
+    activationRate: rate(onboarded, employees.length),
+  };
+};
+
+const buildTrendSeries = (loans = [], months = 6) => {
+  const buckets = lastMonthBuckets(months);
+  const byKey = Object.fromEntries(
+    buckets.map((item) => [
+      item.key,
+      { applications: 0, disbursed: 0, collected: 0, granted: 0 },
+    ])
+  );
+
+  loans.forEach((loan) => {
+    const applyKey = monthKeyFromDate(loan.doa);
+    if (byKey[applyKey]) {
+      byKey[applyKey].applications += 1;
+    }
+    if (loan.loanStatus === "Granted") {
+      const disburseKey = monthKeyFromDate(loan.dod || loan.doa);
+      if (byKey[disburseKey]) {
+        byKey[disburseKey].disbursed += toMoney(loan.amount);
+        byKey[disburseKey].granted += 1;
+      }
+      const collectKey = monthKeyFromDate(loan.dp || loan.dod || loan.doa);
+      if (byKey[collectKey]) {
+        byKey[collectKey].collected += toMoney(loan.amountPaid);
+      }
+    }
+  });
+
+  return buckets.map((item) => ({
+    ...item,
+    ...byKey[item.key],
+    disbursed: toMoney(byKey[item.key].disbursed),
+    collected: toMoney(byKey[item.key].collected),
+  }));
+};
+
+const buildCompanyAnalytics = async ({ companyId = "" } = {}) => {
+  const companyQuery = companyId ? { _id: companyId } : {};
+  const companies = await Company.find(companyQuery).sort({ createdAt: -1 }).lean();
+  const employeeQuery = companyId ? { companyId } : {};
+  const loanQuery = {
+    loanChannel: "company",
+    ...(companyId ? { companyId: String(companyId) } : {}),
+  };
+  const [employees, loans] = await Promise.all([
+    CompanyEmployee.find(employeeQuery).lean(),
+    Loans.find(loanQuery).lean(),
+  ]);
+
+  const employeesByCompany = new Map();
+  employees.forEach((item) => {
+    const key = String(item.companyId);
+    const list = employeesByCompany.get(key) || [];
+    list.push(item);
+    employeesByCompany.set(key, list);
+  });
+
+  const loansByCompany = new Map();
+  loans.forEach((item) => {
+    const key = String(item.companyId || "");
+    const list = loansByCompany.get(key) || [];
+    list.push(item);
+    loansByCompany.set(key, list);
+  });
+
+  const comparison = companies.map((company) =>
+    buildCompanySnapshot(
+      company,
+      employeesByCompany.get(String(company._id)) || [],
+      loansByCompany.get(String(company._id)) || []
+    )
+  );
+
+  const totals = comparison.reduce(
+    (acc, item) => {
+      acc.companies += 1;
+      acc.activeCompanies += item.status === "active" ? 1 : 0;
+      acc.employees += item.employeeCount;
+      acc.onboarded += item.onboardedCount;
+      acc.enrolled += item.enrolledCount;
+      acc.loans += item.loanCount;
+      acc.granted += item.grantedCount;
+      acc.rejected += item.rejectedCount;
+      acc.overdue += item.overdueCount;
+      acc.pendingCompany += item.pendingCompanyApprovals;
+      acc.pendingAdmin += item.pendingAdminApprovals;
+      acc.disbursed += item.disbursed;
+      acc.collected += item.collected;
+      acc.expected += item.expected;
+      acc.outstanding += item.outstanding;
+      acc.creditLimit += item.creditLimit;
+      return acc;
+    },
+    {
+      companies: 0,
+      activeCompanies: 0,
+      employees: 0,
+      onboarded: 0,
+      enrolled: 0,
+      loans: 0,
+      granted: 0,
+      rejected: 0,
+      overdue: 0,
+      pendingCompany: 0,
+      pendingAdmin: 0,
+      disbursed: 0,
+      collected: 0,
+      expected: 0,
+      outstanding: 0,
+      creditLimit: 0,
+    }
+  );
+
+  const departmentMix = {};
+  employees.forEach((item) => {
+    const label = sanitize(item.department) || "Unassigned";
+    departmentMix[label] = (departmentMix[label] || 0) + 1;
+  });
+
+  return {
+    totals: {
+      ...totals,
+      disbursed: toMoney(totals.disbursed),
+      collected: toMoney(totals.collected),
+      expected: toMoney(totals.expected),
+      outstanding: toMoney(totals.outstanding),
+      creditLimit: toMoney(totals.creditLimit),
+      repaymentRate: rate(totals.collected, totals.expected),
+      utilization: rate(totals.outstanding, totals.creditLimit),
+      activationRate: rate(totals.onboarded, totals.employees),
+    },
+    trend: buildTrendSeries(loans, 6),
+    statusMix: [
+      { label: "Waiting for company", value: totals.pendingCompany, color: "#f59e0b" },
+      { label: "Waiting for SpeedCash", value: totals.pendingAdmin, color: "#38bdf8" },
+      { label: "Granted", value: totals.granted, color: "#10b981" },
+      { label: "Rejected", value: totals.rejected, color: "#f43f5e" },
+      { label: "Overdue", value: totals.overdue, color: "#ea580c" },
+    ].filter((item) => item.value > 0),
+    onboardingMix: [
+      { label: "Self onboarded", value: totals.onboarded, color: "#10b981" },
+      { label: "Loaded, not active", value: totals.enrolled, color: "#38bdf8" },
+    ].filter((item) => item.value > 0),
+    departmentMix: Object.entries(departmentMix)
+      .map(([label, value], index) => ({
+        label,
+        value,
+        color: ["#2563eb", "#10b981", "#f59e0b", "#8b5cf6", "#ea580c", "#06b6d4"][index % 6],
+      }))
+      .sort((a, b) => b.value - a.value)
+      .slice(0, 6),
+    comparison,
+    topCompanies: [...comparison]
+      .sort((a, b) => b.disbursed - a.disbursed)
+      .slice(0, 8),
+  };
+};
+
 const summarizeCompany = async (company) => {
   const companyId = company._id;
   const [employeeCount, onboardedCount, loanCount, pendingCompany, pendingAdmin] =
@@ -915,6 +1172,8 @@ module.exports = {
   rejectCompanyLoan,
   disburseCompanyLoan,
   summarizeCompany,
+  buildCompanyAnalytics,
+  isSettledCompanyLoan,
   Company,
   CompanyEmployee,
   CompanyStaff,

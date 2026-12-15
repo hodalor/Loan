@@ -11,6 +11,7 @@ const {
   publicStaff,
   buildEmployeePayload,
   summarizeCompany,
+  buildCompanyAnalytics,
   approveCompanyLoanByAdmin,
   rejectCompanyLoan,
   toNumber,
@@ -26,6 +27,25 @@ const {
 const router = express.Router();
 
 const staffSafe = (staff) => publicStaff(staff);
+
+router.get("/company-analytics", async (req, res) => {
+  try {
+    const data = await buildCompanyAnalytics({
+      companyId: sanitize(req.query?.companyId),
+    });
+
+    return res.status(200).json({
+      success: 1,
+      data,
+    });
+  } catch (error) {
+    console.log(error);
+    return res.status(500).json({
+      success: 0,
+      message: "Internal error: code(500)!",
+    });
+  }
+});
 
 router.get("/companies", async (_req, res) => {
   try {

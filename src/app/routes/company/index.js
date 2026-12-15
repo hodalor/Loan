@@ -9,6 +9,7 @@ const {
   publicEmployee,
   publicStaff,
   buildEmployeePayload,
+  buildCompanyAnalytics,
   approveCompanyLoanByHr,
   rejectCompanyLoan,
   sanitize,
@@ -109,11 +110,15 @@ router.get("/portal/summary", async (req, res) => {
       Loans.find({ companyId: String(staff.companyId), loanChannel: "company" }).sort({ doa: -1 }).lean(),
     ]);
 
+    const analytics = await buildCompanyAnalytics({ companyId: String(staff.companyId) });
     const pending = loans.filter((item) => item.companyApprovalStatus === "pending");
     const waitingAdmin = loans.filter(
       (item) => item.companyApprovalStatus === "approved" && item.adminApprovalStatus === "pending"
     );
     const granted = loans.filter((item) => item.loanStatus === "Granted");
+    const payrollDue = granted.filter(
+      (item) => String(item.paymentStatus || "") !== "Paid" && String(item.paymentStatus || "") !== "Payed"
+    );
 
     return res.status(200).json({
       success: 1,
@@ -127,9 +132,13 @@ router.get("/portal/summary", async (req, res) => {
           pendingCompany: pending.length,
           waitingAdmin: waitingAdmin.length,
           granted: granted.length,
+          payrollDue: payrollDue.length,
+          ...analytics.totals,
         },
+        analytics,
         employees: employees.map((item) => publicEmployee(item)),
         loans,
+        payrollDue,
       },
     });
   } catch (error) {
