@@ -7,7 +7,7 @@ import {
   _getCompanyLoans,
   _rejectCompanyLoan,
 } from "../../../handlers/companies";
-import { SummaryTile, inputClassName, statusBadge } from "../shared";
+import { Field, ModalShell, SummaryTile, inputClassName, statusBadge } from "../shared";
 
 const TABS = [
   { id: "pending-admin", label: "Waiting for us" },
@@ -26,6 +26,8 @@ export default function CompanyLoans() {
   const [status, setStatus] = React.useState("pending-admin");
   const [companyId, setCompanyId] = React.useState("");
   const [busyId, setBusyId] = React.useState("");
+  const [loanModal, setLoanModal] = React.useState(null);
+  const [loanComment, setLoanComment] = React.useState("");
 
   const notify = React.useCallback(
     (type, msg) => setAlerts((current) => ({ ...current, open: true, type, msg })),
@@ -53,23 +55,45 @@ export default function CompanyLoans() {
     load();
   }, [load]);
 
-  const handleApprove = async (row) => {
-    setBusyId(row.ID);
-    const response = await _approveCompanyLoan(row.ID, {
-      comment: "Admin approval after company go-ahead",
-    });
-    setBusyId("");
-    notify(response.success === 1 ? "success" : "error", response.message);
-    if (response.success === 1) load();
+  const openLoanModal = (row, action = "view") => {
+    setLoanComment(
+      action === "approve"
+        ? "Admin approval after company go-ahead"
+        : action === "reject"
+        ? ""
+        : row?.companyApprovalComment || row?.rvOfCom || ""
+    );
+    setLoanModal({ row, action });
   };
 
-  const handleReject = async (row) => {
-    const comment = window.prompt("Rejection reason", "") || "";
+  const closeLoanModal = () => {
+    setLoanModal(null);
+    setLoanComment("");
+  };
+
+  const handleLoanDecision = async (action) => {
+    const row = loanModal?.row;
+    if (!row) return;
+    const comment = loanComment.trim();
+    if (!comment) {
+      notify(
+        "error",
+        action === "reject" ? "Enter a rejection reason." : "Enter an approval comment."
+      );
+      return;
+    }
+
     setBusyId(row.ID);
-    const response = await _rejectCompanyLoan(row.ID, { comment });
+    const response =
+      action === "reject"
+        ? await _rejectCompanyLoan(row.ID, { comment })
+        : await _approveCompanyLoan(row.ID, { comment });
     setBusyId("");
-    notify(response.success === 1 ? "success" : "error", response.message);
-    if (response.success === 1) load();
+    notify(response.success ? "success" : "error", response.message);
+    if (response.success) {
+      closeLoanModal();
+      load();
+    }
   };
 
   return (
@@ -137,6 +161,7 @@ export default function CompanyLoans() {
           loading={loading}
           rows={loans.map((item) => ({ ...item, id: item.ID || item._id }))}
           emptyMessage="No company loans in this view."
+          onRowClick={(row) => openLoanModal(row, "view")}
           columns={[
             { key: "ID", label: "Loan ID", cellClassName: "font-semibold" },
             { key: "companyName", label: "Company" },
@@ -154,7 +179,16 @@ export default function CompanyLoans() {
                 </span>
               ),
             },
-            { key: "companyApprovedBy", label: "HR approved by" },
+            { key: "companyApprovedBy", label: "HR by" },
+            {
+              key: "companyApprovalComment",
+              label: "HR comment",
+              render: (row) => (
+                <span className="line-clamp-2 max-w-[220px] text-slate-600">
+                  {row.companyApprovalComment || row.rvOfCom || "—"}
+                </span>
+              ),
+            },
             {
               key: "actions",
               label: "Actions",
@@ -166,7 +200,10 @@ export default function CompanyLoans() {
                     <button
                       type="button"
                       disabled={busyId === row.ID}
-                      onClick={() => handleApprove(row)}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        openLoanModal(row, "approve");
+                      }}
                       className="rounded-2xl bg-emerald-600 px-3 py-2 text-xs font-semibold text-white"
                     >
                       {busyId === row.ID ? "Working..." : "Approve & send"}
@@ -174,7 +211,10 @@ export default function CompanyLoans() {
                     <button
                       type="button"
                       disabled={busyId === row.ID}
-                      onClick={() => handleReject(row)}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        openLoanModal(row, "reject");
+                      }}
                       className="rounded-2xl bg-rose-600 px-3 py-2 text-xs font-semibold text-white"
                     >
                       Reject
@@ -189,6 +229,74 @@ export default function CompanyLoans() {
           ]}
         />
       </div>
+
+      {loanModal?.row ? (
+        <ModalShell title={`Loan ${loanModal.row.ID}`} onClose={closeLoanModal}>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3">
+              <p className="text-xs font-semibold uppercase tracking-[0.14em] text-slate-500">Employee</p>
+              <p className="mt-1 font-semibold text-slate-900">{loanModal.row.name || "-"}</p>
+              <p className="text-sm text-slate-500">{loanModal.row.phone || "-"}</p>
+            </div>
+            <div className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3">
+              <p className="text-xs font-semibold uppercase tracking-[0.14em] text-slate-500">Company</p>
+              <p className="mt-1 font-semibold text-slate-900">{loanModal.row.companyName || "-"}</p>
+              <p className="text-sm text-slate-500">{loanModal.row.loanStatus || "-"}</p>
+            </div>
+            <div className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3">
+              <p className="text-xs font-semibold uppercase tracking-[0.14em] text-slate-500">Amount</p>
+              <p className="mt-1 font-semibold text-slate-900">{loanModal.row.amount}</p>
+            </div>
+            <div className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3">
+              <p className="text-xs font-semibold uppercase tracking-[0.14em] text-slate-500">With interest</p>
+              <p className="mt-1 font-semibold text-slate-900">{loanModal.row.repaymentAmount}</p>
+            </div>
+          </div>
+          <div className="mt-4 rounded-2xl border border-orange-100 bg-orange-50 px-4 py-3">
+            <p className="text-xs font-semibold uppercase tracking-[0.14em] text-orange-700">HR comment</p>
+            <p className="mt-1 text-sm text-slate-800">
+              {loanModal.row.companyApprovalComment || loanModal.row.rvOfCom || "No HR comment yet."}
+            </p>
+            {loanModal.row.companyApprovedBy ? (
+              <p className="mt-2 text-xs text-slate-500">By {loanModal.row.companyApprovedBy}</p>
+            ) : null}
+          </div>
+          {canApprove &&
+          loanModal.row.companyApprovalStatus === "approved" &&
+          loanModal.row.adminApprovalStatus === "pending" ? (
+            <>
+              <div className="mt-4">
+                <Field label="Your comment">
+                  <textarea
+                    className={`${inputClassName} h-24 py-3`}
+                    value={loanComment}
+                    onChange={(event) => setLoanComment(event.target.value)}
+                    placeholder="This comment is stored on the loan record."
+                  />
+                </Field>
+              </div>
+              <div className="mt-4 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  disabled={busyId === loanModal.row.ID}
+                  onClick={() => handleLoanDecision("approve")}
+                  className="rounded-2xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white"
+                >
+                  {busyId === loanModal.row.ID ? "Working..." : "Approve & send"}
+                </button>
+                <button
+                  type="button"
+                  disabled={busyId === loanModal.row.ID}
+                  onClick={() => handleLoanDecision("reject")}
+                  className="rounded-2xl bg-rose-600 px-4 py-2 text-sm font-semibold text-white"
+                >
+                  Reject
+                </button>
+              </div>
+            </>
+          ) : null}
+        </ModalShell>
+      ) : null}
     </div>
   );
 }
