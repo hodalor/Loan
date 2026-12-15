@@ -18,6 +18,7 @@ export default function Login() {
     captchaExpiresIn,
     resetCaptcha,
   } = React.useContext(AuthContext);
+  const [showPassword, setShowPassword] = React.useState(false);
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-[#0b1220] via-[#101a2e] to-[#13213a] px-3 py-6 sm:px-4 sm:py-10">
@@ -59,19 +60,30 @@ export default function Login() {
 
           <div>
             <label className="app-label">Password</label>
-            <input
-              type="password"
-              disabled={loader}
-              className="app-input"
-              placeholder="Password"
-              value={inputs.password}
-              onChange={(e) =>
-                _handleOnchange({ field: "pass", value: e.target.value })
-              }
-              onKeyUp={(e) => {
-                if (e.key === "Enter") return _logIn();
-              }}
-            />
+            <div className="relative">
+              <input
+                type={showPassword ? "text" : "password"}
+                disabled={loader}
+                className="app-input pr-11"
+                placeholder="Password"
+                value={inputs.password}
+                onChange={(e) =>
+                  _handleOnchange({ field: "pass", value: e.target.value })
+                }
+              />
+              <button
+                type="button"
+                className="absolute inset-y-0 right-0 flex w-11 items-center justify-center text-slate-500 hover:text-orange-600"
+                onClick={() => setShowPassword((current) => !current)}
+                aria-label={showPassword ? "Hide password" : "Show password"}
+                title={showPassword ? "Hide password" : "Show password"}
+              >
+                <i
+                  className={`fa ${showPassword ? "fa-eye-slash" : "fa-eye"}`}
+                  aria-hidden="true"
+                />
+              </button>
+            </div>
           </div>
 
           <div className="rounded-2xl border border-orange-100 bg-orange-50/70 p-3">

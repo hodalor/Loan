@@ -23,7 +23,7 @@ const _handleLogin = async (data) => {
         resp = {
           ...res,
           success: 0,
-          message: "Login failed. Try later.",
+          message: res.message || "Login failed. Check your user name and password.",
         };
       }
     } else {

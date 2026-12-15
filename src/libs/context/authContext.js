@@ -82,6 +82,8 @@ export default function AuthContextProvider(props) {
   };
 
   const _logIn = async () => {
+    if (loader) return;
+
     if (inputs.userName === "" || inputs.password === "") {
       resetCaptcha();
       return setAlerts({

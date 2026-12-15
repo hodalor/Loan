@@ -16,13 +16,15 @@ const _fetchDataHandler = async (id) => {
     const reqs = await fetch(url, controller ? { signal: controller.signal } : undefined);
     resp = await reqs.json();
   } catch (error) {
-    console.log(error);
+    if (error?.name !== "AbortError") {
+      console.log(error);
+    }
     resp = {
       success: 0,
       message:
         error?.name === "AbortError"
           ? "Loading admin data took too long. Please refresh and try again."
-          : "Something went wrong, please please check your internet connection!",
+          : "Something went wrong, please check your internet connection!",
     };
   } finally {
     if (timeoutId) {
