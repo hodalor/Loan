@@ -1,0 +1,3 @@
+/companies    /index.html   200
+/companies/*  /index.html   200
+/*            /index.html   200

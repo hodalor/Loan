@@ -10,7 +10,6 @@ import {
   requestCompanyOtp,
   setCompanyPin,
 } from "./api/company";
-import CompanyPortal from "./CompanyPortal";
 import {
   applyCustomerLoan,
   extendCustomerLoan,
@@ -2366,11 +2365,7 @@ function App() {
 
         <InstallAppPrompt />
 
-        {screen === "company-hr" ? (
-          <CompanyPortal onBackToCustomer={() => setScreen("channel")} />
-        ) : null}
-
-        {screen !== "portal" && screen !== "company-hr" ? (
+        {screen !== "portal" ? (
           <section className="form-card form-card-auth">
             <div className="message-stack">
               <div className={`message-banner message-${appMessage.type}`}>{appMessage.text}</div>
@@ -2406,14 +2401,6 @@ function App() {
                   >
                     <strong>Company employee</strong>
                     <span>Use your company code, ID number, date of birth and phone.</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="channel-choice-card"
-                    onClick={() => setScreen("company-hr")}
-                  >
-                    <strong>Company HR</strong>
-                    <span>Enroll staff and approve employee loan requests.</span>
                   </button>
                 </div>
               </>

@@ -52,6 +52,12 @@ export const enrollCompanyEmployees = (staffId, payload) =>
     body: { ...payload, staffId },
     headers: { "x-company-staff-id": staffId },
   });
+export const updateCompanyEmployee = (staffId, employeeId, payload) =>
+  request(`/company/employees/${employeeId}`, {
+    method: "PATCH",
+    body: { ...payload, staffId },
+    headers: { "x-company-staff-id": staffId },
+  });
 export const approveHrLoan = (staffId, loanId, comment = "") =>
   request(`/company/loans/${loanId}/approve`, {
     method: "PATCH",
