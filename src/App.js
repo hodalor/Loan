@@ -1824,6 +1824,7 @@ function App() {
     setAuthLoading(true);
     const response = await setCompanyPin({
       ...formData.companyJoin,
+      phone: formData.otp.phone.trim() || formData.companyJoin.phone.trim(),
       pin,
       firebaseIdToken,
     });
