@@ -276,7 +276,7 @@ router.post("/companies/:id/staff", async (req, res) => {
       });
     }
 
-    const existing = await CompanyStaff.findOne({ email });
+    const existing = await CompanyStaff.findOne({ companyId: company._id, email });
     if (existing) {
       return res.status(400).json({
         success: 0,

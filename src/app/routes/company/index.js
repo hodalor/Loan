@@ -14,6 +14,7 @@ const {
   rejectCompanyLoan,
   sanitize,
   sanitizeUpper,
+  _encrypt,
   _decrypt,
 } = require("../../services/company");
 
@@ -114,9 +115,10 @@ router.get("/portal/summary", async (req, res) => {
     if (!staff) return;
 
     const company = await Company.findById(staff.companyId);
-    const [employees, loans] = await Promise.all([
+    const [employees, loans, users] = await Promise.all([
       CompanyEmployee.find({ companyId: staff.companyId }).sort({ createdAt: -1 }),
       Loans.find({ companyId: String(staff.companyId), loanChannel: "company" }).sort({ doa: -1 }).lean(),
+      CompanyStaff.find({ companyId: staff.companyId }).sort({ createdAt: -1 }),
     ]);
 
     const analytics = await buildCompanyAnalytics({ companyId: String(staff.companyId) });
@@ -146,6 +148,7 @@ router.get("/portal/summary", async (req, res) => {
         },
         analytics,
         employees: employees.map((item) => publicEmployee(item)),
+        users: users.map((item) => publicStaff(item)),
         loans,
         payrollDue,
       },
@@ -271,6 +274,118 @@ router.patch("/employees/:employeeId", async (req, res) => {
     return res.status(200).json({
       success: 1,
       data: publicEmployee(employee),
+    });
+  } catch (error) {
+    console.log(error);
+    return res.status(500).json({
+      success: 0,
+      message: "Internal error: code(500)!",
+    });
+  }
+});
+
+router.get("/staff", async (req, res) => {
+  try {
+    const staff = await requireStaff(req, res);
+    if (!staff) return;
+
+    const users = await CompanyStaff.find({ companyId: staff.companyId }).sort({ createdAt: -1 });
+    return res.status(200).json({
+      success: 1,
+      data: users.map((item) => publicStaff(item)),
+    });
+  } catch (error) {
+    console.log(error);
+    return res.status(500).json({
+      success: 0,
+      message: "Internal error: code(500)!",
+    });
+  }
+});
+
+router.post("/staff", async (req, res) => {
+  try {
+    const staff = await requireStaff(req, res);
+    if (!staff) return;
+
+    const company = await Company.findById(staff.companyId);
+    if (!company) {
+      return res.status(404).json({ success: 0, message: "Company was not found." });
+    }
+
+    const email = sanitize(req.body?.email).toLowerCase();
+    const password = sanitize(req.body?.password);
+    const firstName = sanitize(req.body?.firstName);
+    const lastName = sanitize(req.body?.lastName);
+
+    if (!email || !password || !firstName || !lastName) {
+      return res.status(400).json({
+        success: 0,
+        message: "First name, last name, email and password are required.",
+      });
+    }
+
+    const existing = await CompanyStaff.findOne({ companyId: company._id, email });
+    if (existing) {
+      return res.status(400).json({
+        success: 0,
+        message: "A user with this email already exists for this company.",
+      });
+    }
+
+    const created = await CompanyStaff.create({
+      companyId: company._id,
+      companyCode: company.companyCode,
+      firstName,
+      lastName,
+      email,
+      phone: sanitize(req.body?.phone),
+      password: await _encrypt(password),
+      role: sanitize(req.body?.role) || "hr",
+      isActive: req.body?.isActive !== false,
+      createdBy: `${staff.firstName} ${staff.lastName}`.trim(),
+    });
+
+    return res.status(201).json({
+      success: 1,
+      message: "Company user created.",
+      data: publicStaff(created),
+    });
+  } catch (error) {
+    console.log(error);
+    return res.status(500).json({
+      success: 0,
+      message: "Internal error: code(500)!",
+    });
+  }
+});
+
+router.patch("/staff/:staffId", async (req, res) => {
+  try {
+    const staff = await requireStaff(req, res);
+    if (!staff) return;
+
+    const user = await CompanyStaff.findOne({
+      _id: req.params.staffId,
+      companyId: staff.companyId,
+    });
+    if (!user) {
+      return res.status(404).json({ success: 0, message: "Company user was not found." });
+    }
+
+    if (req.body?.firstName) user.firstName = sanitize(req.body.firstName);
+    if (req.body?.lastName) user.lastName = sanitize(req.body.lastName);
+    if (req.body?.phone !== undefined) user.phone = sanitize(req.body.phone);
+    if (req.body?.role) user.role = sanitize(req.body.role);
+    if (req.body?.isActive !== undefined) user.isActive = Boolean(req.body.isActive);
+    if (req.body?.email) user.email = sanitize(req.body.email).toLowerCase();
+    if (req.body?.password) user.password = await _encrypt(sanitize(req.body.password));
+    await user.save();
+
+    return res.status(200).json({
+      success: 1,
+      message: req.body?.password ? "Password updated." : "Company user updated.",
+      data: publicStaff(user),
     });
   } catch (error) {
     console.log(error);
