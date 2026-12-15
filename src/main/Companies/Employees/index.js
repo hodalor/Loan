@@ -44,6 +44,8 @@ export default function CompanyEmployees() {
   const [modalOpen, setModalOpen] = React.useState(false);
   const [form, setForm] = React.useState(emptyEmployee);
   const [saving, setSaving] = React.useState(false);
+  const [selectedEmployee, setSelectedEmployee] = React.useState(null);
+  const [employeeEditing, setEmployeeEditing] = React.useState(false);
 
   const notify = React.useCallback(
     (type, msg) => setAlerts((current) => ({ ...current, open: true, type, msg })),
@@ -87,7 +89,72 @@ export default function CompanyEmployees() {
       .map((item) => ({ ...item, id: item.id }));
   }, [employees, query]);
 
-  const handleEnroll = async () => {
+  const selectedCompany = companies.find((item) => item.id === companyId);
+
+  const formFromEmployee = (employee = null, company = selectedCompany) => ({
+    ...emptyEmployee,
+    firstName: employee?.firstName || "",
+    lastName: employee?.lastName || "",
+    middleName: employee?.middleName || "",
+    idNumber: employee?.idNumber || "",
+    dob: employee?.dob || "",
+    phone: employee?.phone || "",
+    email: employee?.email || "",
+    jobTitle: employee?.jobTitle || "",
+    department: employee?.department || "",
+    eligibleAmount:
+      employee?.eligibleAmount || employee?.eligibleAmount === 0
+        ? String(employee.eligibleAmount)
+        : company?.defaultMaxAmount
+        ? String(company.defaultMaxAmount)
+        : "",
+    interestRate:
+      employee?.interestRate || employee?.interestRate === 0
+        ? String(employee.interestRate)
+        : String(company?.defaultInterestRate ?? ""),
+    payoutNumber: employee?.payoutNumber || "",
+    payoutOperator: employee?.payoutOperator || "",
+    standing: employee?.standing || "good",
+  });
+
+  const openAdd = () => {
+    setSelectedEmployee(null);
+    setEmployeeEditing(true);
+    setForm(formFromEmployee(null, selectedCompany));
+    setModalOpen(true);
+  };
+
+  const openEmployee = (row) => {
+    const company = companies.find((item) => item.id === row.companyId) || selectedCompany;
+    setCompanyId(row.companyId || companyId);
+    setSelectedEmployee(row);
+    setEmployeeEditing(false);
+    setForm(formFromEmployee(row, company));
+    setModalOpen(true);
+  };
+
+  const closeModal = () => {
+    setModalOpen(false);
+    setSelectedEmployee(null);
+    setEmployeeEditing(false);
+    setForm(emptyEmployee);
+  };
+
+  const handleSaveEmployee = async () => {
+    if (selectedEmployee) {
+      setSaving(true);
+      const response = await _updateCompanyEmployee(selectedEmployee.id, form);
+      setSaving(false);
+      if (response.success === 0) {
+        notify("error", response.message || "Could not update employee.");
+        return;
+      }
+      notify("success", "Employee updated.");
+      closeModal();
+      load();
+      return;
+    }
+
     if (!companyId) {
       notify("error", "Select a company first.");
       return;
@@ -100,8 +167,7 @@ export default function CompanyEmployees() {
       return;
     }
     notify("success", response.message || "Employee enrolled.");
-    setModalOpen(false);
-    setForm(emptyEmployee);
+    closeModal();
     load();
   };
 
@@ -113,6 +179,10 @@ export default function CompanyEmployees() {
       return;
     }
     load();
+    if (selectedEmployee?.id === row.id) {
+      setSelectedEmployee({ ...row, standing: next });
+      setForm((current) => ({ ...current, standing: next }));
+    }
   };
 
   return (
@@ -131,10 +201,10 @@ export default function CompanyEmployees() {
           {canManage ? (
             <button
               type="button"
-              onClick={() => setModalOpen(true)}
+              onClick={openAdd}
               className="rounded-2xl bg-gradient-to-r from-orange-500 to-orange-600 px-4 py-2.5 text-sm font-semibold text-white"
             >
-              Enroll employee
+              Add employee
             </button>
           ) : null}
         </div>
@@ -191,6 +261,7 @@ export default function CompanyEmployees() {
           loading={loading}
           rows={rows}
           emptyMessage="No company employees found."
+          onRowClick={openEmployee}
           columns={[
             { key: "companyCode", label: "Company" },
             { key: "fullName", label: "Name" },
@@ -214,7 +285,10 @@ export default function CompanyEmployees() {
               render: (row) => (
                 <button
                   type="button"
-                  onClick={() => toggleStanding(row)}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    toggleStanding(row);
+                  }}
                   className={`rounded-full px-3 py-1 text-xs font-semibold ${statusBadge(row.standing)}`}
                 >
                   {row.standing}
@@ -227,18 +301,33 @@ export default function CompanyEmployees() {
       </div>
 
       {modalOpen ? (
-        <ModalShell title="Enroll an employee" onClose={() => setModalOpen(false)}>
+        <ModalShell
+          title={selectedEmployee ? selectedEmployee.fullName || "Employee" : "Add employee"}
+          onClose={closeModal}
+        >
           <div className="grid gap-3 md:grid-cols-2">
             <Field label="Company">
               <select
                 className={inputClassName}
                 value={companyId}
-                onChange={(event) => setCompanyId(event.target.value)}
+                disabled={Boolean(selectedEmployee) && !employeeEditing}
+                onChange={(event) => {
+                  const nextId = event.target.value;
+                  setCompanyId(nextId);
+                  const company = companies.find((item) => item.id === nextId);
+                  if (!selectedEmployee && company) {
+                    setForm((current) => ({
+                      ...current,
+                      interestRate: String(company.defaultInterestRate ?? current.interestRate),
+                      eligibleAmount: String(company.defaultMaxAmount || current.eligibleAmount),
+                    }));
+                  }
+                }}
               >
                 <option value="">Select company</option>
                 {companies.map((company) => (
                   <option key={company.id} value={company.id}>
-                    {company.name}
+                    {company.name} ({company.companyCode})
                   </option>
                 ))}
               </select>
@@ -259,6 +348,7 @@ export default function CompanyEmployees() {
                 <input
                   className={inputClassName}
                   type={key === "dob" ? "date" : "text"}
+                  disabled={Boolean(selectedEmployee) && !employeeEditing}
                   value={form[key]}
                   onChange={(event) =>
                     setForm((current) => ({ ...current, [key]: event.target.value }))
@@ -271,18 +361,28 @@ export default function CompanyEmployees() {
             <button
               type="button"
               className="rounded-2xl border border-slate-200 px-4 py-2.5 text-sm font-semibold"
-              onClick={() => setModalOpen(false)}
+              onClick={closeModal}
             >
-              Cancel
+              Close
             </button>
-            <button
-              type="button"
-              disabled={saving}
-              onClick={handleEnroll}
-              className="rounded-2xl bg-gradient-to-r from-orange-500 to-orange-600 px-4 py-2.5 text-sm font-semibold text-white"
-            >
-              {saving ? "Saving..." : "Enroll"}
-            </button>
+            {selectedEmployee && !employeeEditing ? (
+              <button
+                type="button"
+                onClick={() => setEmployeeEditing(true)}
+                className="rounded-2xl bg-gradient-to-r from-orange-500 to-orange-600 px-4 py-2.5 text-sm font-semibold text-white"
+              >
+                Edit
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={saving}
+                onClick={handleSaveEmployee}
+                className="rounded-2xl bg-gradient-to-r from-orange-500 to-orange-600 px-4 py-2.5 text-sm font-semibold text-white"
+              >
+                {saving ? "Saving..." : "Save"}
+              </button>
+            )}
           </div>
         </ModalShell>
       ) : null}
