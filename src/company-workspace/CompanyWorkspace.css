@@ -342,6 +342,70 @@
   background: #2563eb;
 }
 
+.hr-toolbar {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+
+.hr-search {
+  flex: 1;
+  min-width: 220px;
+  height: 46px;
+  border-radius: 14px;
+  border: 1px solid #dbe3ef;
+  padding: 0 14px;
+}
+
+.hr-row-click {
+  cursor: pointer;
+}
+
+.hr-row-click:hover {
+  background: #fff7ed;
+}
+
+.hr-field input:disabled,
+.hr-field select:disabled {
+  background: #f8fafc;
+  color: #334155;
+}
+
+.hr-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  overflow: auto;
+  padding: 32px 16px;
+  background: rgba(8, 17, 31, 0.55);
+}
+
+.hr-modal {
+  width: min(100%, 720px);
+  background: #fff;
+  border-radius: 28px;
+  padding: 22px;
+  box-shadow: 0 24px 60px rgba(15, 23, 42, 0.2);
+}
+
+.hr-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.hr-modal-head h2 {
+  margin: 0;
+  font-size: 22px;
+}
+
 @media (max-width: 1100px) {
   .hr-layout {
     grid-template-columns: 1fr;

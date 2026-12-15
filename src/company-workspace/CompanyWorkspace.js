@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   approveHrLoan,
+  createCompanyUser,
   enrollCompanyEmployees,
   fetchCompanyPortal,
   loginCompanyStaff,
   rejectHrLoan,
   updateCompanyEmployee,
+  updateCompanyUser,
 } from "../api/company";
 import "./CompanyWorkspace.css";
 
@@ -21,6 +23,80 @@ const emptyEmployee = {
   eligibleAmount: "",
   interestRate: "",
 };
+
+const emptyStaff = {
+  firstName: "",
+  lastName: "",
+  email: "",
+  phone: "",
+  password: "",
+  role: "hr",
+};
+
+const EMPLOYEE_FIELDS = [
+  ["firstName", "First name"],
+  ["lastName", "Last name"],
+  ["idNumber", "ID number"],
+  ["dob", "Date of birth"],
+  ["phone", "Phone"],
+  ["department", "Department"],
+  ["eligibleAmount", "Max amount"],
+  ["interestRate", "Interest %"],
+];
+
+const STAFF_FIELDS = [
+  ["firstName", "First name"],
+  ["lastName", "Last name"],
+  ["email", "Email"],
+  ["phone", "Phone"],
+  ["role", "Role"],
+  ["password", "Password"],
+];
+
+const buildEmployeeForm = (company = {}, employee = null) => ({
+  firstName: employee?.firstName || "",
+  lastName: employee?.lastName || "",
+  idNumber: employee?.idNumber || "",
+  dob: employee?.dob || "",
+  phone: employee?.phone || "",
+  department: employee?.department || "",
+  jobTitle: employee?.jobTitle || "",
+  eligibleAmount:
+    employee?.eligibleAmount || employee?.eligibleAmount === 0
+      ? String(employee.eligibleAmount)
+      : company?.defaultMaxAmount
+      ? String(company.defaultMaxAmount)
+      : "",
+  interestRate:
+    employee?.interestRate || employee?.interestRate === 0
+      ? String(employee.interestRate)
+      : String(company?.defaultInterestRate ?? 10),
+});
+
+const buildStaffForm = (user = null) => ({
+  firstName: user?.firstName || "",
+  lastName: user?.lastName || "",
+  email: user?.email || "",
+  phone: user?.phone || "",
+  password: "",
+  role: user?.role || "hr",
+});
+
+function HrModal({ title, children, onClose }) {
+  return (
+    <div className="hr-modal-backdrop" onClick={onClose}>
+      <div className="hr-modal" onClick={(event) => event.stopPropagation()}>
+        <div className="hr-modal-head">
+          <h2>{title}</h2>
+          <button type="button" className="hr-btn-ghost" onClick={onClose}>
+            Close
+          </button>
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}
 
 const money = (value) =>
   Number(value || 0).toLocaleString(undefined, { maximumFractionDigits: 0 });
@@ -101,8 +177,15 @@ export default function CompanyWorkspace() {
   const [summary, setSummary] = useState(null);
   const [page, setPage] = useState("dashboard");
   const [employeeForm, setEmployeeForm] = useState(emptyEmployee);
+  const [staffForm, setStaffForm] = useState(emptyStaff);
   const [query, setQuery] = useState("");
+  const [userQuery, setUserQuery] = useState("");
   const [busyId, setBusyId] = useState("");
+  const [employeeModal, setEmployeeModal] = useState(null);
+  const [staffModal, setStaffModal] = useState(null);
+  const [employeeEditing, setEmployeeEditing] = useState(false);
+  const [staffEditing, setStaffEditing] = useState(false);
+  const [showStaffPassword, setShowStaffPassword] = useState(false);
 
   const staffId = session?.staff?.id || "";
   const notify = useCallback((nextTone, text) => {
@@ -169,13 +252,46 @@ export default function CompanyWorkspace() {
     setTone("info");
   };
 
+  const companyDefaults = () => summary?.company || session?.company || {};
+
+  const openAddEmployee = () => {
+    setEmployeeForm(buildEmployeeForm(companyDefaults()));
+    setEmployeeEditing(true);
+    setEmployeeModal("add");
+  };
+
+  const openEmployee = (employee) => {
+    setEmployeeForm(buildEmployeeForm(companyDefaults(), employee));
+    setEmployeeEditing(false);
+    setEmployeeModal(employee);
+  };
+
+  const closeEmployeeModal = () => {
+    setEmployeeModal(null);
+    setEmployeeEditing(false);
+    setEmployeeForm(buildEmployeeForm(companyDefaults()));
+  };
+
   const handleEnroll = async () => {
     setLoading(true);
     const response = await enrollCompanyEmployees(staffId, employeeForm);
     setLoading(false);
     notify(response.success === 1 ? "success" : "error", response.message);
     if (response.success === 1) {
-      setEmployeeForm(emptyEmployee);
+      closeEmployeeModal();
+      loadSummary(staffId);
+    }
+  };
+
+  const handleSaveEmployee = async () => {
+    if (!employeeModal || employeeModal === "add") return;
+    setLoading(true);
+    const response = await updateCompanyEmployee(staffId, employeeModal.id, employeeForm);
+    setLoading(false);
+    notify(response.success === 1 ? "success" : "error", response.message || "Employee updated.");
+    if (response.success === 1) {
+      setEmployeeEditing(false);
+      closeEmployeeModal();
       loadSummary(staffId);
     }
   };
@@ -201,7 +317,58 @@ export default function CompanyWorkspace() {
     const next = employee.standing === "good" ? "flagged" : "good";
     const response = await updateCompanyEmployee(staffId, employee.id, { standing: next });
     notify(response.success === 1 ? "success" : "error", response.message || "Updated standing.");
-    if (response.success === 1) loadSummary(staffId);
+    if (response.success === 1) {
+      loadSummary(staffId);
+      if (employeeModal && employeeModal !== "add") {
+        setEmployeeModal({ ...employee, standing: next });
+      }
+    }
+  };
+
+  const openAddStaff = () => {
+    setStaffForm(buildStaffForm());
+    setStaffEditing(true);
+    setShowStaffPassword(false);
+    setStaffModal("add");
+  };
+
+  const openStaff = (user) => {
+    setStaffForm(buildStaffForm(user));
+    setStaffEditing(false);
+    setShowStaffPassword(false);
+    setStaffModal(user);
+  };
+
+  const closeStaffModal = () => {
+    setStaffModal(null);
+    setStaffEditing(false);
+    setStaffForm(emptyStaff);
+    setShowStaffPassword(false);
+  };
+
+  const handleCreateStaff = async () => {
+    setLoading(true);
+    const response = await createCompanyUser(staffId, staffForm);
+    setLoading(false);
+    notify(response.success === 1 ? "success" : "error", response.message);
+    if (response.success === 1) {
+      closeStaffModal();
+      loadSummary(staffId);
+    }
+  };
+
+  const handleSaveStaff = async () => {
+    if (!staffModal || staffModal === "add") return;
+    setLoading(true);
+    const payload = { ...staffForm };
+    if (!payload.password) delete payload.password;
+    const response = await updateCompanyUser(staffId, staffModal.id, payload);
+    setLoading(false);
+    notify(response.success === 1 ? "success" : "error", response.message || "User updated.");
+    if (response.success === 1) {
+      closeStaffModal();
+      loadSummary(staffId);
+    }
   };
 
   const company = summary?.company || session?.company || {};
@@ -209,6 +376,10 @@ export default function CompanyWorkspace() {
   const analytics = summary?.analytics || {};
   const employees = useMemo(
     () => (Array.isArray(summary?.employees) ? summary.employees : []),
+    [summary]
+  );
+  const companyUsers = useMemo(
+    () => (Array.isArray(summary?.users) ? summary.users : []),
     [summary]
   );
   const loans = useMemo(
@@ -230,6 +401,10 @@ export default function CompanyWorkspace() {
   const filteredEmployees = employees.filter((item) => {
     const haystack = `${item.fullName} ${item.idNumber} ${item.phone} ${item.department}`.toLowerCase();
     return haystack.includes(query.trim().toLowerCase());
+  });
+  const filteredUsers = companyUsers.filter((item) => {
+    const haystack = `${item.fullName} ${item.email} ${item.phone} ${item.role}`.toLowerCase();
+    return haystack.includes(userQuery.trim().toLowerCase());
   });
 
   if (!session) {
@@ -301,6 +476,7 @@ export default function CompanyWorkspace() {
           {[
             ["dashboard", "Dashboard"],
             ["employees", "Employees"],
+            ["users", "Users"],
             ["loans", "Loan approvals"],
             ["payroll", "Payroll deductions"],
             ["company", "Company"],
@@ -335,6 +511,8 @@ export default function CompanyWorkspace() {
                 ? "Payroll lending overview"
                 : page === "employees"
                 ? "Employee roster"
+                : page === "users"
+                ? "Company users"
                 : page === "loans"
                 ? "Good-standing approvals"
                 : page === "payroll"
@@ -405,83 +583,125 @@ export default function CompanyWorkspace() {
         ) : null}
 
         {page === "employees" ? (
-          <div className="hr-grid" style={{ gridTemplateColumns: "1.1fr 0.9fr" }}>
-            <section className="hr-card">
+          <section className="hr-card">
+            <div className="hr-toolbar">
               <input
-                className="hr-field"
-                style={{ height: 46, borderRadius: 14, border: "1px solid #dbe3ef", padding: "0 14px", width: "100%" }}
+                className="hr-search"
                 placeholder="Search name, ID, phone, department"
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
               />
-              <div style={{ overflow: "auto", marginTop: 12 }}>
-                <table className="hr-table">
-                  <thead>
+              <button type="button" className="hr-btn" onClick={openAddEmployee}>
+                Add employee
+              </button>
+            </div>
+            <div style={{ overflow: "auto", marginTop: 12 }}>
+              <table className="hr-table">
+                <thead>
+                  <tr>
+                    <th>Name</th>
+                    <th>ID</th>
+                    <th>Limit</th>
+                    <th>Interest</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredEmployees.length === 0 ? (
                     <tr>
-                      <th>Name</th>
-                      <th>ID</th>
-                      <th>Limit</th>
-                      <th>Status</th>
-                      <th></th>
+                      <td colSpan="5">No employees yet.</td>
                     </tr>
-                  </thead>
-                  <tbody>
-                    {filteredEmployees.map((employee) => (
-                      <tr key={employee.id}>
+                  ) : (
+                    filteredEmployees.map((employee) => (
+                      <tr
+                        key={employee.id}
+                        className="hr-row-click"
+                        onClick={() => openEmployee(employee)}
+                      >
                         <td>
                           <strong>{employee.fullName}</strong>
                           <div className="muted">{employee.phone}</div>
                         </td>
                         <td>{employee.idNumber}</td>
                         <td>{money(employee.eligibleAmount)}</td>
+                        <td>{employee.interestRate || company.defaultInterestRate || 0}%</td>
                         <td>
-                          <span className="hr-pill" style={{ background: employee.status === "onboarded" ? "#ecfdf5" : "#fff7ed" }}>
+                          <span
+                            className="hr-pill"
+                            style={{
+                              background: employee.status === "onboarded" ? "#ecfdf5" : "#fff7ed",
+                            }}
+                          >
                             {employee.status === "onboarded" ? "In app" : "Loaded"}
                           </span>
                         </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        ) : null}
+
+        {page === "users" ? (
+          <section className="hr-card">
+            <div className="hr-toolbar">
+              <input
+                className="hr-search"
+                placeholder="Search name, email, phone"
+                value={userQuery}
+                onChange={(event) => setUserQuery(event.target.value)}
+              />
+              <button type="button" className="hr-btn" onClick={openAddStaff}>
+                Add user
+              </button>
+            </div>
+            <div style={{ overflow: "auto", marginTop: 12 }}>
+              <table className="hr-table">
+                <thead>
+                  <tr>
+                    <th>Name</th>
+                    <th>Email</th>
+                    <th>Phone</th>
+                    <th>Role</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredUsers.length === 0 ? (
+                    <tr>
+                      <td colSpan="5">No company users yet.</td>
+                    </tr>
+                  ) : (
+                    filteredUsers.map((user) => (
+                      <tr
+                        key={user.id}
+                        className="hr-row-click"
+                        onClick={() => openStaff(user)}
+                      >
                         <td>
-                          <button type="button" className="hr-btn-ghost" onClick={() => toggleStanding(employee)}>
-                            {employee.standing === "good" ? "Flag" : "Clear flag"}
-                          </button>
+                          <strong>{user.fullName}</strong>
+                          <div className="muted">{user.companyCode}</div>
+                        </td>
+                        <td>{user.email}</td>
+                        <td>{user.phone || "-"}</td>
+                        <td>{user.role}</td>
+                        <td>
+                          <span
+                            className="hr-pill"
+                            style={{ background: user.isActive ? "#ecfdf5" : "#fff1f2" }}
+                          >
+                            {user.isActive ? "Active" : "Inactive"}
+                          </span>
                         </td>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </section>
-            <section className="hr-card">
-              <h2>Enroll employee</h2>
-              <div className="hr-form-grid">
-                {Object.entries({
-                  firstName: "First name",
-                  lastName: "Last name",
-                  idNumber: "ID number",
-                  dob: "Date of birth",
-                  phone: "Phone",
-                  department: "Department",
-                  eligibleAmount: "Max amount",
-                  interestRate: "Interest %",
-                }).map(([key, label]) => (
-                  <label key={key} className="hr-field">
-                    <span>{label}</span>
-                    <input
-                      type={key === "dob" ? "date" : "text"}
-                      value={employeeForm[key]}
-                      onChange={(event) =>
-                        setEmployeeForm((current) => ({ ...current, [key]: event.target.value }))
-                      }
-                    />
-                  </label>
-                ))}
-              </div>
-              <div className="hr-actions" style={{ marginTop: 16 }}>
-                <button type="button" className="hr-btn" onClick={handleEnroll} disabled={loading}>
-                  {loading ? "Saving..." : "Save employee"}
-                </button>
-              </div>
-            </section>
-          </div>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </section>
         ) : null}
 
         {page === "loans" ? (
@@ -602,6 +822,136 @@ export default function CompanyWorkspace() {
           </section>
         ) : null}
       </main>
+
+      {employeeModal ? (
+        <HrModal
+          title={employeeModal === "add" ? "Add employee" : employeeForm.firstName ? `${employeeForm.firstName} ${employeeForm.lastName}` : "Employee"}
+          onClose={closeEmployeeModal}
+        >
+          <div className="hr-form-grid">
+            {EMPLOYEE_FIELDS.map(([key, label]) => (
+              <label key={key} className="hr-field">
+                <span>{label}</span>
+                <input
+                  type={key === "dob" ? "date" : "text"}
+                  value={employeeForm[key]}
+                  disabled={employeeModal !== "add" && !employeeEditing}
+                  onChange={(event) =>
+                    setEmployeeForm((current) => ({ ...current, [key]: event.target.value }))
+                  }
+                />
+              </label>
+            ))}
+          </div>
+          {employeeModal !== "add" ? (
+            <p className="muted" style={{ marginTop: 12 }}>
+              Standing: {employeeModal.standing === "good" ? "Good" : "Flagged"}
+            </p>
+          ) : null}
+          <div className="hr-actions" style={{ marginTop: 18 }}>
+            {employeeModal === "add" ? (
+              <button type="button" className="hr-btn" onClick={handleEnroll} disabled={loading}>
+                {loading ? "Saving..." : "Save employee"}
+              </button>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  className="hr-btn"
+                  disabled={loading}
+                  onClick={() => {
+                    if (employeeEditing) handleSaveEmployee();
+                    else setEmployeeEditing(true);
+                  }}
+                >
+                  {loading ? "Saving..." : employeeEditing ? "Save" : "Edit"}
+                </button>
+                <button
+                  type="button"
+                  className="hr-btn-ghost"
+                  onClick={() => toggleStanding(employeeModal)}
+                >
+                  {employeeModal.standing === "good" ? "Flag" : "Clear flag"}
+                </button>
+              </>
+            )}
+          </div>
+        </HrModal>
+      ) : null}
+
+      {staffModal ? (
+        <HrModal
+          title={staffModal === "add" ? "Add user" : staffForm.firstName ? `${staffForm.firstName} ${staffForm.lastName}` : "Company user"}
+          onClose={closeStaffModal}
+        >
+          <div className="hr-form-grid">
+            {STAFF_FIELDS.map(([key, label]) => (
+              <label key={key} className="hr-field">
+                <span>{key === "password" && staffModal !== "add" ? "New password" : label}</span>
+                {key === "role" ? (
+                  <select
+                    value={staffForm.role}
+                    disabled={staffModal !== "add" && !staffEditing}
+                    onChange={(event) =>
+                      setStaffForm((current) => ({ ...current, role: event.target.value }))
+                    }
+                  >
+                    <option value="hr">HR</option>
+                    <option value="admin">Admin</option>
+                  </select>
+                ) : key === "password" ? (
+                  <div className="hr-password-wrap">
+                    <input
+                      type={showStaffPassword ? "text" : "password"}
+                      value={staffForm.password}
+                      disabled={staffModal !== "add" && !staffEditing}
+                      placeholder={staffModal === "add" ? "" : "Leave blank to keep"}
+                      onChange={(event) =>
+                        setStaffForm((current) => ({ ...current, password: event.target.value }))
+                      }
+                    />
+                    <button
+                      type="button"
+                      className="hr-password-toggle"
+                      onClick={() => setShowStaffPassword((current) => !current)}
+                    >
+                      {showStaffPassword ? "Hide" : "Show"}
+                    </button>
+                  </div>
+                ) : (
+                  <input
+                    type={key === "email" ? "email" : "text"}
+                    value={staffForm[key]}
+                    disabled={staffModal !== "add" && !staffEditing}
+                    onChange={(event) =>
+                      setStaffForm((current) => ({ ...current, [key]: event.target.value }))
+                    }
+                  />
+                )}
+              </label>
+            ))}
+          </div>
+          <div className="hr-actions" style={{ marginTop: 18 }}>
+            {staffModal === "add" ? (
+              <button type="button" className="hr-btn" onClick={handleCreateStaff} disabled={loading}>
+                {loading ? "Saving..." : "Save user"}
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="hr-btn"
+                disabled={loading}
+                onClick={() => {
+                  if (staffEditing) handleSaveStaff();
+                  else setStaffEditing(true);
+                }}
+              >
+                {loading ? "Saving..." : staffEditing ? "Save" : "Edit"}
+              </button>
+            )}
+          </div>
+        </HrModal>
+      ) : null}
     </div>
   );
 }
