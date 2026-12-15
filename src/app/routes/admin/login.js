@@ -7,8 +7,20 @@ const router = express.Router();
 
 router.post("/login", async (req, res) => {
   try {
-    const { userName, password } = req.body;
-    const user = await Admins.findOne({ userName });
+    const userName = String(req.body?.userName || "").trim();
+    const password = String(req.body?.password || "");
+
+    if (!userName || !password) {
+      return res.status(400).json({
+        success: 0,
+        message: "User name and password are required.",
+      });
+    }
+
+    const escapedUserName = userName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const user = await Admins.findOne({
+      userName: { $regex: `^${escapedUserName}$`, $options: "i" },
+    });
 
     if (!user) {
       await logSystemEvent({
