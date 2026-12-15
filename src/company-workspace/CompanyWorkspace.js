@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   approveHrLoan,
   enrollCompanyEmployees,
@@ -103,20 +103,23 @@ export default function CompanyWorkspace() {
   const [busyId, setBusyId] = useState("");
 
   const staffId = session?.staff?.id || "";
-  const notify = (nextTone, text) => {
+  const notify = useCallback((nextTone, text) => {
     setTone(nextTone);
     setMessage(text);
-  };
+  }, []);
 
-  const loadSummary = async (id = staffId) => {
-    if (!id) return;
-    const response = await fetchCompanyPortal(id);
-    if (response.success === 0) {
-      notify("error", response.message || "Could not load company workspace.");
-      return;
-    }
-    setSummary(response.data);
-  };
+  const loadSummary = useCallback(
+    async (id) => {
+      if (!id) return;
+      const response = await fetchCompanyPortal(id);
+      if (response.success === 0) {
+        notify("error", response.message || "Could not load company workspace.");
+        return;
+      }
+      setSummary(response.data);
+    },
+    [notify]
+  );
 
   useEffect(() => {
     document.title = "SPEED CASH | Company workspace";
@@ -129,7 +132,7 @@ export default function CompanyWorkspace() {
     } catch (error) {
       localStorage.removeItem(SESSION_KEY);
     }
-  }, []);
+  }, [loadSummary]);
 
   const handleLogin = async () => {
     setLoading(true);
@@ -160,7 +163,7 @@ export default function CompanyWorkspace() {
     notify(response.success === 1 ? "success" : "error", response.message);
     if (response.success === 1) {
       setEmployeeForm(emptyEmployee);
-      loadSummary();
+      loadSummary(staffId);
     }
   };
 
@@ -169,7 +172,7 @@ export default function CompanyWorkspace() {
     const response = await approveHrLoan(staffId, loan.ID, "Employee is in good standing");
     setBusyId("");
     notify(response.success === 1 ? "success" : "error", response.message);
-    if (response.success === 1) loadSummary();
+    if (response.success === 1) loadSummary(staffId);
   };
 
   const handleReject = async (loan) => {
@@ -178,21 +181,27 @@ export default function CompanyWorkspace() {
     const response = await rejectHrLoan(staffId, loan.ID, comment);
     setBusyId("");
     notify(response.success === 1 ? "success" : "error", response.message);
-    if (response.success === 1) loadSummary();
+    if (response.success === 1) loadSummary(staffId);
   };
 
   const toggleStanding = async (employee) => {
     const next = employee.standing === "good" ? "flagged" : "good";
     const response = await updateCompanyEmployee(staffId, employee.id, { standing: next });
     notify(response.success === 1 ? "success" : "error", response.message || "Updated standing.");
-    if (response.success === 1) loadSummary();
+    if (response.success === 1) loadSummary(staffId);
   };
 
   const company = summary?.company || session?.company || {};
   const stats = summary?.stats || {};
   const analytics = summary?.analytics || {};
-  const employees = summary?.employees || [];
-  const loans = summary?.loans || [];
+  const employees = useMemo(
+    () => (Array.isArray(summary?.employees) ? summary.employees : []),
+    [summary]
+  );
+  const loans = useMemo(
+    () => (Array.isArray(summary?.loans) ? summary.loans : []),
+    [summary]
+  );
   const employeeNameByUserId = useMemo(() => {
     const map = {};
     employees.forEach((item) => {

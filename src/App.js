@@ -820,7 +820,6 @@ function App() {
     type: "info",
     text: "Choose individual lending or continue under your company.",
   });
-  const [companyMatch, setCompanyMatch] = useState(null);
 
   const activeStep = APPLICATION_STEPS[applicationStep];
   const payloadPreview = useMemo(() => buildPayloadPreview(formData), [formData]);
@@ -1781,7 +1780,6 @@ function App() {
       return;
     }
 
-    setCompanyMatch(matched.data);
     const otpResponse = await requestCompanyOtp(payload);
     setAuthLoading(false);
     if (otpResponse.success === 0) {
