@@ -13,6 +13,7 @@ const {
   approveCompanyLoanByHr,
   rejectCompanyLoan,
   sanitize,
+  sanitizeUpper,
   _decrypt,
 } = require("../../services/company");
 
@@ -40,19 +41,20 @@ router.post("/auth/login", async (req, res) => {
   try {
     const email = sanitize(req.body?.email).toLowerCase();
     const password = sanitize(req.body?.password);
+    const companyCode = sanitizeUpper(req.body?.companyCode);
 
-    if (!email || !password) {
+    if (!companyCode || !email || !password) {
       return res.status(400).json({
         success: 0,
-        message: "Email and password are required.",
+        message: "Company code, email and password are required.",
       });
     }
 
-    const staff = await CompanyStaff.findOne({ email });
+    const staff = await CompanyStaff.findOne({ email, companyCode });
     if (!staff) {
       return res.status(400).json({
         success: 0,
-        message: "Company account was not found.",
+        message: "Company code, email or password is not correct.",
       });
     }
 
@@ -76,6 +78,13 @@ router.post("/auth/login", async (req, res) => {
       return res.status(401).json({
         success: 0,
         message: "This company is not active.",
+      });
+    }
+
+    if (sanitizeUpper(company.companyCode) !== companyCode) {
+      return res.status(400).json({
+        success: 0,
+        message: "Company code, email or password is not correct.",
       });
     }
 
