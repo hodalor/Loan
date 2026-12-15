@@ -7,6 +7,25 @@
   "client": [
     {
       "client_info": {
+        "mobilesdk_app_id": "1:684116041224:android:0bcdff1bc3701ef72e7bbd",
+        "android_client_info": {
+          "package_name": "com.speedcash.customer"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDDxB9_TdighvOtXe7l72JwfauWiigf4fo"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
         "mobilesdk_app_id": "1:684116041224:android:f6ecfb4559725ecd2e7bbd",
         "android_client_info": {
           "package_name": "com.speedcash.mobile"

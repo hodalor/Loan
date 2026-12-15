@@ -6,6 +6,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../config/mobile_env.dart';
 import '../../core/theme/app_theme.dart';
 import '../../services/firebase_bootstrap.dart';
 import '../../services/firebase_phone_auth_service.dart';
@@ -71,11 +72,13 @@ class _HomePageState extends State<HomePage> {
   bool _booting = true;
   bool _authLoading = false;
   bool _profileSaving = false;
+  bool _profileDeleting = false;
   bool _portalLoading = false;
   bool _loanLoading = false;
   bool _gatewayLoading = false;
   bool _otpRequested = false;
   bool _termsAccepted = false;
+  bool _signupTermsAccepted = false;
   bool _isSignedIn = false;
   bool _resetPinMode = false;
   bool _homeHowItWorksExpanded = false;
@@ -345,6 +348,35 @@ class _HomePageState extends State<HomePage> {
 
   Map<String, dynamic>? get _activeLoan =>
       _sessionAccount?['activeLoan'] as Map<String, dynamic>?;
+
+  double _asMoney(dynamic value) {
+    if (value is num) {
+      return value.toDouble();
+    }
+    return double.tryParse('$value') ?? 0;
+  }
+
+  bool get _hasOutstandingDebt {
+    final loan = _activeLoan;
+    if (loan == null) {
+      return false;
+    }
+
+    final outstanding = _asMoney(loan['outstandingBalance']);
+    final totalDue = _asMoney(loan['totalDue']);
+    final statusKey = '${loan['statusKey'] ?? ''}'.trim().toLowerCase();
+
+    if (outstanding > 0.009 || totalDue > 0.009) {
+      return true;
+    }
+
+    return const {
+      'review',
+      'awaiting-disbursement',
+      'approved',
+      'overdue',
+    }.contains(statusKey);
+  }
 
   Map<String, dynamic>? get _lifecycleConfig =>
       _sessionAccount?['lifecycleConfig'] as Map<String, dynamic>?;
@@ -1155,6 +1187,13 @@ class _HomePageState extends State<HomePage> {
       _setMessage('Verify the SMS OTP before saving your PIN.', tone: 'error');
       return;
     }
+    if (!_resetPinMode && !_signupTermsAccepted) {
+      _setMessage(
+        'Accept the SpeedCash Terms & Conditions and privacy policy to create an account.',
+        tone: 'error',
+      );
+      return;
+    }
 
     setState(() {
       _authLoading = true;
@@ -1272,7 +1311,7 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
-  Future<void> _logout() async {
+  Future<void> _logout({String? successMessage}) async {
     _stopPendingGatewayWatch();
     await _sessionStorage.clearSession();
     await _sessionStorage.clearPendingGateway();
@@ -1294,7 +1333,92 @@ class _HomePageState extends State<HomePage> {
       _loginPinController.clear();
     });
 
-    _setMessage('Logged out successfully.', tone: 'success');
+    _setMessage(successMessage ?? 'Logged out successfully.', tone: 'success');
+  }
+
+  Future<void> _confirmDeleteProfile() async {
+    if (_profileDeleting) {
+      return;
+    }
+
+    if (_hasOutstandingDebt) {
+      _setMessage(
+        'You cannot delete your profile while you still owe on an active loan. Please repay your outstanding balance first.',
+        tone: 'error',
+      );
+      return;
+    }
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          title: const Text('Delete profile?'),
+          content: const Text(
+            'This permanently deletes your SpeedCash account and profile data. This action cannot be undone.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('Cancel'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              style: TextButton.styleFrom(
+                foregroundColor: const Color(0xFFD92D20),
+              ),
+              child: const Text('Delete'),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (confirmed == true) {
+      await _deleteProfile();
+    }
+  }
+
+  Future<void> _deleteProfile() async {
+    final phone = _phoneController.text.trim();
+    if (!_isValidPhone(phone)) {
+      _setMessage('Enter a valid phone number first.', tone: 'error');
+      return;
+    }
+
+    if (_hasOutstandingDebt) {
+      _setMessage(
+        'You cannot delete your profile while you still owe on an active loan. Please repay your outstanding balance first.',
+        tone: 'error',
+      );
+      return;
+    }
+
+    setState(() {
+      _profileDeleting = true;
+    });
+
+    try {
+      final response = await _api.deleteProfile(
+        phone: phone,
+        countryCode: _selectedCountryCode,
+      );
+      if (!mounted) {
+        return;
+      }
+      await _logout(
+        successMessage:
+            '${response['message'] ?? 'Your profile has been deleted successfully.'}',
+      );
+    } catch (error) {
+      _setMessage(_cleanError(error), tone: 'error');
+    } finally {
+      if (mounted) {
+        setState(() {
+          _profileDeleting = false;
+        });
+      }
+    }
   }
 
   Future<void> _startPinReset() async {
@@ -1399,7 +1523,10 @@ class _HomePageState extends State<HomePage> {
       return;
     }
     if (!_termsAccepted) {
-      _setMessage('You must accept the terms before applying.', tone: 'error');
+      _setMessage(
+        'Accept the SpeedCash Terms & Conditions and privacy policy before applying.',
+        tone: 'error',
+      );
       return;
     }
     if (_selectedTermKey.isEmpty) {
@@ -1796,6 +1923,7 @@ class _HomePageState extends State<HomePage> {
       source: ImageSource.gallery,
       imageQuality: 70,
       maxWidth: 1600,
+      maxHeight: 1600,
     );
 
     if (picked == null) {
@@ -1877,6 +2005,44 @@ class _HomePageState extends State<HomePage> {
       return 'Something went wrong. Try again.';
     }
     return raw;
+  }
+
+  Future<void> _openLegalPage(String url) async {
+    final uri = Uri.tryParse(url);
+    if (uri == null) {
+      return;
+    }
+    final launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
+    if (!launched && mounted) {
+      _setMessage('Unable to open $url', tone: 'error');
+    }
+  }
+
+  Widget _buildLegalAcceptRow({
+    required bool value,
+    required ValueChanged<bool> onChanged,
+  }) {
+    return CheckboxListTile(
+      value: value,
+      contentPadding: EdgeInsets.zero,
+      controlAffinity: ListTileControlAffinity.leading,
+      onChanged: (checked) => onChanged(checked ?? false),
+      title: Wrap(
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          const Text('Accept SpeedCash '),
+          _LegalTextLink(
+            label: 'Terms & Conditions',
+            onTap: () => _openLegalPage(MobileEnv.termsUrl),
+          ),
+          const Text(' '),
+          _LegalTextLink(
+            label: 'privacy policy',
+            onTap: () => _openLegalPage(MobileEnv.privacyUrl),
+          ),
+        ],
+      ),
+    );
   }
 
   List<Map<String, String>> _supportEntries() {
@@ -2557,8 +2723,10 @@ class _HomePageState extends State<HomePage> {
   Widget build(BuildContext context) {
     if (_booting) {
       return const Scaffold(
-        body: Center(
-          child: CircularProgressIndicator(),
+        body: SafeArea(
+          child: Center(
+            child: CircularProgressIndicator(),
+          ),
         ),
       );
     }
@@ -2582,6 +2750,8 @@ class _HomePageState extends State<HomePage> {
         ],
       ),
       body: SafeArea(
+        top: false,
+        bottom: !_isSignedIn,
         child: Column(
           children: [
             _buildMessageBanner(),
@@ -2759,6 +2929,17 @@ class _HomePageState extends State<HomePage> {
                     labelText: 'Confirm PIN',
                   ),
                 ),
+                if (!_resetPinMode) ...[
+                  const SizedBox(height: 8),
+                  _buildLegalAcceptRow(
+                    value: _signupTermsAccepted,
+                    onChanged: (value) {
+                      setState(() {
+                        _signupTermsAccepted = value;
+                      });
+                    },
+                  ),
+                ],
               ],
               const SizedBox(height: 16),
               if (_authScreen == 'login')
@@ -3693,15 +3874,13 @@ class _HomePageState extends State<HomePage> {
                     },
                   ),
                 const SizedBox(height: 12),
-                CheckboxListTile(
+                _buildLegalAcceptRow(
                   value: _termsAccepted,
-                  contentPadding: EdgeInsets.zero,
                   onChanged: (value) {
                     setState(() {
-                      _termsAccepted = value ?? false;
+                      _termsAccepted = value;
                     });
                   },
-                  title: const Text('I accept the loan terms and conditions'),
                 ),
                 const SizedBox(height: 12),
                 SizedBox(
@@ -3920,6 +4099,37 @@ class _HomePageState extends State<HomePage> {
                 label: 'Logout',
                 danger: true,
                 onPressed: _logout,
+              ),
+              const SizedBox(height: 12),
+              _ProfileActionButton(
+                label: 'Terms & Conditions',
+                onPressed: () => _openLegalPage(MobileEnv.termsUrl),
+              ),
+              const SizedBox(height: 12),
+              _ProfileActionButton(
+                label: 'Privacy Policy',
+                onPressed: () => _openLegalPage(MobileEnv.privacyUrl),
+              ),
+              const SizedBox(height: 12),
+              if (_hasOutstandingDebt)
+                const Padding(
+                  padding: EdgeInsets.only(bottom: 8),
+                  child: Text(
+                    'Delete profile is unavailable while you have an outstanding loan balance. Repay your loan first.',
+                    style: TextStyle(
+                      color: Color(0xFFB42318),
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      height: 1.35,
+                    ),
+                  ),
+                ),
+              _ProfileActionButton(
+                label: _profileDeleting ? 'Deleting...' : 'Delete Profile',
+                danger: true,
+                onPressed: _profileDeleting || _hasOutstandingDebt
+                    ? null
+                    : _confirmDeleteProfile,
               ),
             ],
           ),
@@ -4164,12 +4374,15 @@ class _BrandLogo extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (logoUrl.trim().isNotEmpty) {
+      final pixelRatio = MediaQuery.devicePixelRatioOf(context);
       return ClipRRect(
         borderRadius: BorderRadius.circular(16),
         child: Image.network(
           logoUrl.trim(),
           width: 56,
           height: 56,
+          cacheWidth: (56 * pixelRatio).round(),
+          cacheHeight: (56 * pixelRatio).round(),
           fit: BoxFit.cover,
           errorBuilder: (_, __, ___) => _BrandLogoFallback(title: title),
         ),
@@ -4294,12 +4507,17 @@ class _HomeBannerCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final cacheWidth =
+        (MediaQuery.sizeOf(context).width * MediaQuery.devicePixelRatioOf(context))
+            .round();
+
     return ClipRRect(
       borderRadius: BorderRadius.circular(22),
       child: AspectRatio(
         aspectRatio: 16 / 7,
         child: Image.network(
           imageUrl,
+          cacheWidth: cacheWidth,
           fit: BoxFit.cover,
           errorBuilder: (_, __, ___) => Container(
             color: const Color(0xFFFFF7ED),
@@ -4791,6 +5009,31 @@ class _ProfileInfoTile extends StatelessWidget {
   }
 }
 
+class _LegalTextLink extends StatelessWidget {
+  const _LegalTextLink({
+    required this.label,
+    required this.onTap,
+  });
+
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Text(
+        label,
+        style: const TextStyle(
+          color: AppTheme.accentStrong,
+          fontWeight: FontWeight.w800,
+          decoration: TextDecoration.underline,
+        ),
+      ),
+    );
+  }
+}
+
 class _CreditScoreCard extends StatelessWidget {
   const _CreditScoreCard({
     required this.score,
@@ -4859,7 +5102,7 @@ class _ProfileActionButton extends StatelessWidget {
   });
 
   final String label;
-  final VoidCallback onPressed;
+  final VoidCallback? onPressed;
   final bool danger;
 
   @override
@@ -4870,6 +5113,9 @@ class _ProfileActionButton extends StatelessWidget {
         onPressed: onPressed,
         style: OutlinedButton.styleFrom(
           foregroundColor: danger ? const Color(0xFFD92D20) : AppTheme.textMain,
+          disabledForegroundColor: danger
+              ? const Color(0xFFD92D20).withOpacity(0.45)
+              : AppTheme.textMain.withOpacity(0.45),
           side: const BorderSide(color: AppTheme.border),
           minimumSize: const Size.fromHeight(58),
           textStyle: const TextStyle(
@@ -5181,6 +5427,8 @@ class _ImageSelectorCard extends StatelessWidget {
                 file!,
                 height: 120,
                 width: 120,
+                cacheWidth: (120 * MediaQuery.devicePixelRatioOf(context)).round(),
+                cacheHeight: (120 * MediaQuery.devicePixelRatioOf(context)).round(),
                 fit: BoxFit.cover,
               ),
             ),

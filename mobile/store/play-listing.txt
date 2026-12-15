@@ -1,0 +1,49 @@
+SHORT DESCRIPTION (80 characters max)
+Personal loans in Ghana. 61–180 day terms. Apply, repay, and manage on mobile.
+
+FULL DESCRIPTION (en-GB) — paste this into Play Console
+
+SpeedCash helps you apply for a personal loan, track repayment, and manage your account from your phone.
+
+This app is for people in Ghana. It is not available in the United States. We do not offer payday loans, and we do not offer loans that must be repaid in 60 days or less.
+
+Personal loan terms
+• Minimum repayment period: 61 days from the date the loan is issued
+• Maximum repayment period: 180 days from the date the loan is issued
+• Maximum Annual Percentage Rate (APR): 174%
+
+Representative example of the total cost of a loan
+Example: you borrow GHS 100.00 for 61 days.
+• Principal: GHS 100.00
+• Interest (8%): GHS 8.00
+• Service fee (8%): GHS 8.00
+• Processing fee (8%): GHS 8.00
+• Commitment fee (5%): GHS 5.00
+• Total amount repayable: GHS 129.00
+• This is a single-repayment loan. There are no monthly instalments. You repay GHS 129.00 in one payment on or before day 61.
+• Equivalent APR for this example: 174% ((GHS 29.00 fees ÷ GHS 100.00) × (365 ÷ 61)).
+
+Longer terms of 90, 120, or 180 days are also available in the app. The amount, due date, fees, and total repayment are shown on screen before you accept. Late payment may add a daily penalty of 2% of the outstanding balance. Optional extensions add extra days and an extension fee shown before you pay.
+
+Create an account with your mobile number, verify it with an OTP, and protect it with a 4-digit PIN. Complete your profile, submit ID verification, then apply from your available offer.
+
+In the app you can:
+• Sign in with your phone number and PIN
+• Complete personal, work, and identity details
+• Submit ID photos and a selfie for verification
+• Apply for a loan and track review or approval
+• See your outstanding balance, due date, and loan history
+• Make a repayment or request a loan extension
+• Edit your profile, change your PIN, or log out
+• Delete your account from the Profile page if you do not have an outstanding loan
+
+Loan approval is subject to review. You cannot apply for a new loan while another one is active. Successful repayment can help unlock the next loan level. If you still owe on an active loan, account deletion is blocked until the balance is repaid.
+
+Funds are paid to and collected from mobile money only. We do not disburse to bank accounts.
+
+Need help? Use the support contact details shown in the app, email speedcashghana@gmail.com, or call +233 53 714 4904.
+
+Developer: PRYNOVA.NET
+Privacy policy: https://speedcashghana.netlify.app/privacy
+Terms: https://speedcashghana.netlify.app/tandc
+Delete account: https://speedcashghana.netlify.app/delete-account

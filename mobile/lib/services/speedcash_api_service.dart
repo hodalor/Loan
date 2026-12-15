@@ -159,6 +159,19 @@ class SpeedCashApiService {
     }
   }
 
+  Future<Map<String, dynamic>> deleteProfile({
+    required String phone,
+    required String countryCode,
+  }) {
+    return _request(
+      path: '/application/delete-profile',
+      body: {
+        'phone': phone,
+        'countryCode': countryCode,
+      },
+    );
+  }
+
   Future<Map<String, dynamic>> applyLoan(Map<String, dynamic> payload) {
     return _request(path: '/portal/apply-loan', body: payload);
   }

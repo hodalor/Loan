@@ -21,6 +21,17 @@ class MobileEnv {
   static String? get hostedCustomerAuthBaseUrl =>
       dotenv.maybeGet('HOSTED_CUSTOMER_AUTH_BASE_URL');
 
+  static String get legalBaseUrl {
+    final configured = dotenv.maybeGet('LEGAL_BASE_URL')?.trim();
+    if (configured != null && configured.isNotEmpty) {
+      return configured.replaceAll(RegExp(r'/+$'), '');
+    }
+    return 'https://speedcashghana.netlify.app';
+  }
+
+  static String get privacyUrl => '$legalBaseUrl/privacy';
+  static String get termsUrl => '$legalBaseUrl/tandc';
+
   static String? get firebaseProjectId => dotenv.maybeGet('FIREBASE_PROJECT_ID');
   static String? get firebaseMessagingSenderId =>
       dotenv.maybeGet('FIREBASE_MESSAGING_SENDER_ID');
