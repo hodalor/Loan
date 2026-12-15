@@ -43,8 +43,10 @@ export default function AllCompanies() {
   const [saving, setSaving] = React.useState(false);
   const [form, setForm] = React.useState(emptyForm);
 
-  const notify = (type, msg) =>
-    setAlerts((current) => ({ ...current, open: true, type, msg }));
+  const notify = React.useCallback(
+    (type, msg) => setAlerts((current) => ({ ...current, open: true, type, msg })),
+    [setAlerts]
+  );
 
   const load = React.useCallback(async () => {
     setLoading(true);
@@ -55,7 +57,7 @@ export default function AllCompanies() {
       return;
     }
     setCompanies(Array.isArray(response.data) ? response.data : []);
-  }, []);
+  }, [notify]);
 
   React.useEffect(() => {
     load();

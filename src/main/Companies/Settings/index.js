@@ -23,8 +23,10 @@ export default function CompanySettings() {
     password: "",
   });
 
-  const notify = (type, msg) =>
-    setAlerts((current) => ({ ...current, open: true, type, msg }));
+  const notify = React.useCallback(
+    (type, msg) => setAlerts((current) => ({ ...current, open: true, type, msg })),
+    [setAlerts]
+  );
 
   const loadCompanies = React.useCallback(async () => {
     const response = await _getCompanies();
@@ -43,7 +45,7 @@ export default function CompanySettings() {
       return;
     }
     setDetail(response.data);
-  }, [companyId]);
+  }, [companyId, notify]);
 
   React.useEffect(() => {
     loadCompanies();

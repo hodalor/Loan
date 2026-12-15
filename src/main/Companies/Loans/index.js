@@ -27,8 +27,10 @@ export default function CompanyLoans() {
   const [companyId, setCompanyId] = React.useState("");
   const [busyId, setBusyId] = React.useState("");
 
-  const notify = (type, msg) =>
-    setAlerts((current) => ({ ...current, open: true, type, msg }));
+  const notify = React.useCallback(
+    (type, msg) => setAlerts((current) => ({ ...current, open: true, type, msg })),
+    [setAlerts]
+  );
 
   const load = React.useCallback(async () => {
     setLoading(true);
@@ -45,7 +47,7 @@ export default function CompanyLoans() {
       return;
     }
     setLoans(Array.isArray(loanResp.data) ? loanResp.data : []);
-  }, [companyId, status]);
+  }, [companyId, status, notify]);
 
   React.useEffect(() => {
     load();

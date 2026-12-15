@@ -45,8 +45,10 @@ export default function CompanyEmployees() {
   const [form, setForm] = React.useState(emptyEmployee);
   const [saving, setSaving] = React.useState(false);
 
-  const notify = (type, msg) =>
-    setAlerts((current) => ({ ...current, open: true, type, msg }));
+  const notify = React.useCallback(
+    (type, msg) => setAlerts((current) => ({ ...current, open: true, type, msg })),
+    [setAlerts]
+  );
 
   const load = React.useCallback(async () => {
     setLoading(true);
@@ -66,7 +68,7 @@ export default function CompanyEmployees() {
       return;
     }
     setEmployees(Array.isArray(employeeResp.data) ? employeeResp.data : []);
-  }, [companyId, statusFilter]);
+  }, [companyId, statusFilter, notify]);
 
   React.useEffect(() => {
     load();
