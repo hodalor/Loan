@@ -2290,19 +2290,25 @@ function App() {
     });
     setLoanApplying(false);
 
-    if (response.success === 0) {
+    if (!response?.success) {
       showMessage("error", response.message || "Could not submit the loan application.");
       return;
     }
 
-    showMessage("success", "Loan application submitted successfully and synced with admin review.");
+    showMessage("success", "Loan application submitted. Please be patient while it is reviewed.");
+    if (response.data?.activeLoan) {
+      setActiveLoan(response.data.activeLoan);
+    }
+    if (response.data?.offer) {
+      setLoanOffer(response.data.offer);
+    }
     setLoanRequest((current) => ({
       ...current,
       acceptedTerms: false,
       stage: "builder",
     }));
     await loadPortalSummary(phone, { quiet: true });
-    setActiveTab("history");
+    setActiveTab("apply");
   };
 
   const openProfileEditor = (step = 0) => {
@@ -2928,42 +2934,29 @@ function LoanApplyTab({
   const collectionGateway = String(lifecycleConfig?.collectionGateway || "").trim();
   const requiresMobileMoneyOperator =
     lifecycleConfig?.requiresMobileMoneyOperator === true;
+  const underReview =
+    activeLoan?.statusKey === "company-review" || activeLoan?.statusKey === "review";
+
+  if (underReview) {
+    return (
+      <div className="portal-stack">
+        <div className="loan-lock-card loan-lock-card-review">
+          <div className="offer-card-head">
+            <p className="section-kicker">Loan status</p>
+            <h2>Be patient</h2>
+          </div>
+          <span className="status-pill">{activeLoan?.status || "Under review"}</span>
+          <p className="lock-copy">
+            Your loan is under review. You cannot submit another application until this one is
+            completed.
+          </p>
+          {activeLoan?.message ? <p className="lock-copy">{activeLoan.message}</p> : null}
+        </div>
+      </div>
+    );
+  }
 
   if (!offer.canApply) {
-    if (activeLoan?.statusKey === "company-review") {
-      return (
-        <div className="portal-stack">
-          <div className="loan-lock-card">
-            <div className="offer-card-head">
-              <p className="section-kicker">Company review</p>
-              <h2>{activeLoan.title}</h2>
-            </div>
-            <span className="status-pill">{activeLoan.status}</span>
-            <p className="lock-copy">{activeLoan.message}</p>
-          </div>
-        </div>
-      );
-    }
-
-    if (activeLoan?.statusKey === "review") {
-      return (
-        <div className="portal-stack">
-          <div className="loan-lock-card">
-            <div className="offer-card-head">
-              <p className="section-kicker">Loan Status</p>
-              <h2>{activeLoan.title}</h2>
-            </div>
-            <span className="status-pill">{activeLoan.status}</span>
-            <p className="lock-copy">{activeLoan.message}</p>
-            <div className="warning-note">
-              <strong>Please note:</strong> Your application is under review. Customer service will call you to verify the details you submitted.
-            </div>
-          </div>
-
-        </div>
-      );
-    }
-
     if (activeLoan?.statusKey === "awaiting-disbursement") {
       return (
         <div className="portal-stack">

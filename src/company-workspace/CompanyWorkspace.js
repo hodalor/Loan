@@ -183,6 +183,8 @@ export default function CompanyWorkspace() {
   const [busyId, setBusyId] = useState("");
   const [employeeModal, setEmployeeModal] = useState(null);
   const [staffModal, setStaffModal] = useState(null);
+  const [loanModal, setLoanModal] = useState(null);
+  const [loanComment, setLoanComment] = useState("");
   const [employeeEditing, setEmployeeEditing] = useState(false);
   const [staffEditing, setStaffEditing] = useState(false);
   const [showStaffPassword, setShowStaffPassword] = useState(false);
@@ -296,21 +298,47 @@ export default function CompanyWorkspace() {
     }
   };
 
-  const handleApprove = async (loan) => {
-    setBusyId(loan.ID);
-    const response = await approveHrLoan(staffId, loan.ID, "Employee is in good standing");
-    setBusyId("");
-    notify(response.success === 1 ? "success" : "error", response.message);
-    if (response.success === 1) loadSummary(staffId);
+  const openLoanModal = (loan, action = "view") => {
+    setLoanComment(
+      action === "approve"
+        ? "Employee is in good standing"
+        : action === "reject"
+        ? ""
+        : loan?.companyApprovalComment || loan?.rvOfCom || ""
+    );
+    setLoanModal({ loan, action });
   };
 
-  const handleReject = async (loan) => {
-    const comment = window.prompt("Why is this employee not in good standing?", "") || "";
+  const closeLoanModal = () => {
+    setLoanModal(null);
+    setLoanComment("");
+  };
+
+  const handleLoanDecision = async (action) => {
+    const loan = loanModal?.loan;
+    if (!loan) return;
+    const comment = loanComment.trim();
+    if (!comment) {
+      notify(
+        "error",
+        action === "reject"
+          ? "Enter a reason so SpeedCash admin can see why this was rejected."
+          : "Enter a comment so SpeedCash admin can see why this was approved."
+      );
+      return;
+    }
+
     setBusyId(loan.ID);
-    const response = await rejectHrLoan(staffId, loan.ID, comment);
+    const response =
+      action === "reject"
+        ? await rejectHrLoan(staffId, loan.ID, comment)
+        : await approveHrLoan(staffId, loan.ID, comment);
     setBusyId("");
-    notify(response.success === 1 ? "success" : "error", response.message);
-    if (response.success === 1) loadSummary(staffId);
+    notify(response.success ? "success" : "error", response.message);
+    if (response.success) {
+      closeLoanModal();
+      loadSummary(staffId);
+    }
   };
 
   const toggleStanding = async (employee) => {
@@ -725,7 +753,11 @@ export default function CompanyWorkspace() {
                     </tr>
                   ) : (
                     pendingLoans.map((loan) => (
-                      <tr key={loan.ID}>
+                      <tr
+                        key={loan.ID}
+                        className="hr-row-click"
+                        onClick={() => openLoanModal(loan, "view")}
+                      >
                         <td>
                           <strong>{loan.ID}</strong>
                           <div className="muted">{employeeNameByUserId[loan.userId] || loan.userId}</div>
@@ -739,7 +771,10 @@ export default function CompanyWorkspace() {
                               type="button"
                               className="hr-btn"
                               disabled={busyId === loan.ID}
-                              onClick={() => handleApprove(loan)}
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                openLoanModal(loan, "approve");
+                              }}
                             >
                               Approve
                             </button>
@@ -747,7 +782,10 @@ export default function CompanyWorkspace() {
                               type="button"
                               className="hr-btn-danger"
                               disabled={busyId === loan.ID}
-                              onClick={() => handleReject(loan)}
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                openLoanModal(loan, "reject");
+                              }}
                             >
                               Not in standing
                             </button>
@@ -875,6 +913,78 @@ export default function CompanyWorkspace() {
                 </button>
               </>
             )}
+          </div>
+        </HrModal>
+      ) : null}
+
+      {loanModal?.loan ? (
+        <HrModal
+          title={`Loan ${loanModal.loan.ID}`}
+          onClose={closeLoanModal}
+        >
+          <div className="hr-detail-grid">
+            <div>
+              <span>Employee</span>
+              <strong>
+                {employeeNameByUserId[loanModal.loan.userId] ||
+                  employees.find((item) => item.userId === loanModal.loan.userId)?.fullName ||
+                  loanModal.loan.userId}
+              </strong>
+            </div>
+            <div>
+              <span>Phone</span>
+              <strong>
+                {employees.find((item) => item.userId === loanModal.loan.userId)?.phone ||
+                  loanModal.loan.phone ||
+                  "-"}
+              </strong>
+            </div>
+            <div>
+              <span>Amount</span>
+              <strong>{money(loanModal.loan.amount)}</strong>
+            </div>
+            <div>
+              <span>With interest</span>
+              <strong>{money(loanModal.loan.repaymentAmount)}</strong>
+            </div>
+            <div>
+              <span>Term</span>
+              <strong>{loanModal.loan.duration || "-"}</strong>
+            </div>
+            <div>
+              <span>Status</span>
+              <strong>{loanModal.loan.loanStatus || "Company Review"}</strong>
+            </div>
+          </div>
+          <label className="hr-field">
+            <span>
+              {loanModal.action === "reject"
+                ? "Why is this employee not in good standing?"
+                : "Comment for SpeedCash admin"}
+            </span>
+            <textarea
+              value={loanComment}
+              onChange={(event) => setLoanComment(event.target.value)}
+              placeholder="This comment is visible to SpeedCash admin."
+            />
+          </label>
+          <div className="hr-actions" style={{ marginTop: 18 }}>
+            <button
+              type="button"
+              className="hr-btn"
+              disabled={busyId === loanModal.loan.ID}
+              onClick={() => handleLoanDecision("approve")}
+            >
+              {busyId === loanModal.loan.ID ? "Working..." : "Approve"}
+            </button>
+            <button
+              type="button"
+              className="hr-btn-danger"
+              disabled={busyId === loanModal.loan.ID}
+              onClick={() => handleLoanDecision("reject")}
+            >
+              Not in standing
+            </button>
           </div>
         </HrModal>
       ) : null}
