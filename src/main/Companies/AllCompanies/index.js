@@ -119,7 +119,8 @@ export default function AllCompanies() {
             <h1 className="mt-1 text-2xl font-semibold text-slate-900">All Companies</h1>
             <p className="mt-1 text-sm text-slate-500">
               Onboard employers, issue a company code, and keep payroll loans separate from
-              individual applications.
+              individual applications. HR teams log in at the customer site{" "}
+              <strong>/companies</strong> — they never use this admin workspace.
             </p>
           </div>
           {canManage ? (

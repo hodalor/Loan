@@ -108,7 +108,8 @@ export default function CompanySettings() {
         <p className="mt-1 max-w-3xl text-sm text-slate-500">
           Turn two-step approval off when a trusted company should release funds as soon as HR
           confirms the employee is in good standing. Leave it on for company go-ahead plus
-          SpeedCash approval.
+          SpeedCash approval. HR logs in at the customer website <strong>/companies</strong>, not
+          this admin URL.
         </p>
 
         <select

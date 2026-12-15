@@ -21,6 +21,12 @@ const request = async (path, { method = "GET", body } = {}) => {
   }
 };
 
+export const _getCompanyAnalytics = (query = {}) => {
+  const params = new URLSearchParams(
+    Object.entries(query).filter(([, value]) => value !== undefined && value !== "")
+  );
+  return request(`company-analytics${params.toString() ? `?${params}` : ""}`);
+};
 export const _getCompanies = () => request("companies");
 export const _getCompany = (id) => request(`companies/${id}`);
 export const _createCompany = (body) => request("companies", { method: "POST", body });

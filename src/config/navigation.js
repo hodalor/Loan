@@ -29,6 +29,16 @@ const rawNavigationItems = [
     roles: ["super-admin", "admin"],
     children: [
       {
+        label: "Dashboard",
+        path: "/company-dashboard",
+        roles: ["super-admin", "admin"],
+      },
+      {
+        label: "Comparison",
+        path: "/company-comparison",
+        roles: ["super-admin", "admin"],
+      },
+      {
         label: "All Companies",
         path: "/companies",
         roles: ["super-admin", "admin"],

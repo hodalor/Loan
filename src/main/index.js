@@ -71,6 +71,8 @@ import AllCompanies from "./Companies/AllCompanies";
 import CompanyEmployees from "./Companies/Employees";
 import CompanyLoans from "./Companies/Loans";
 import CompanySettings from "./Companies/Settings";
+import CompanyDashboard from "./Companies/Dashboard";
+import CompanyComparison from "./Companies/Comparison";
 
 function AccessFallback({ fallbackPath = "/" }) {
   return <Redirect to={fallbackPath} />;
@@ -135,6 +137,18 @@ function MainAppShell({
               fallbackPath={fallbackPath}
             />
             <Route exact path="/user-query" component={UserQuery} />
+            <GuardedRoute
+              path="/company-dashboard"
+              component={CompanyDashboard}
+              allow={canOpenPath("/company-dashboard")}
+              fallbackPath={fallbackPath}
+            />
+            <GuardedRoute
+              path="/company-comparison"
+              component={CompanyComparison}
+              allow={canOpenPath("/company-comparison")}
+              fallbackPath={fallbackPath}
+            />
             <GuardedRoute
               path="/companies"
               component={AllCompanies}
