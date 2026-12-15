@@ -88,6 +88,29 @@
   box-shadow: 0 0 0 3px rgba(249, 115, 22, 0.12);
 }
 
+.hr-password-wrap {
+  position: relative;
+}
+
+.hr-password-wrap input {
+  width: 100%;
+  padding-right: 64px;
+}
+
+.hr-password-toggle {
+  position: absolute;
+  top: 50%;
+  right: 8px;
+  transform: translateY(-50%);
+  border: 0;
+  background: transparent;
+  color: #ea580c;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  padding: 6px 8px;
+}
+
 .hr-btn,
 .hr-btn-ghost,
 .hr-btn-danger {

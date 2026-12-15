@@ -93,6 +93,7 @@ export default function CompanyWorkspace() {
   const [companyCode, setCompanyCode] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [tone, setTone] = useState("info");
   const [message, setMessage] = useState("");
@@ -260,15 +261,26 @@ export default function CompanyWorkspace() {
               autoComplete="username"
             />
           </label>
-          <label className="hr-field">
+          <div className="hr-field">
             <span>Password</span>
-            <input
-              type="password"
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              autoComplete="current-password"
-            />
-          </label>
+            <div className="hr-password-wrap">
+              <input
+                type={showPassword ? "text" : "password"}
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+                autoComplete="current-password"
+              />
+              <button
+                type="button"
+                className="hr-password-toggle"
+                onClick={() => setShowPassword((current) => !current)}
+                aria-label={showPassword ? "Hide password" : "Show password"}
+                title={showPassword ? "Hide password" : "Show password"}
+              >
+                {showPassword ? "Hide" : "Show"}
+              </button>
+            </div>
+          </div>
           <div className="hr-actions" style={{ marginTop: 18 }}>
             <button type="submit" className="hr-btn" disabled={loading}>
               {loading ? "Signing in..." : "Log in"}
